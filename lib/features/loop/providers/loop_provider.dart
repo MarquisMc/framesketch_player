@@ -88,6 +88,15 @@ class LoopNotifier extends StateNotifier<LoopState> {
 
   LoopNotifier(this.ref) : super(const LoopState());
 
+  void setSectionRange(int startMs, int endMs) {
+    if (startMs < 0 || endMs <= startMs) return;
+    state = LoopState(
+      mode: LoopMode.section,
+      loopStartMs: startMs,
+      loopEndMs: endMs,
+    );
+  }
+
   /// Toggle full video loop on/off
   /// Automatically disables section loop when enabling full video loop
   void toggleFullVideoLoop() {

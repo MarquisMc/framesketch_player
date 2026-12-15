@@ -33,6 +33,8 @@ class EditorToolbar extends ConsumerWidget {
 
   final VoidCallback? onToggleCropExportPanel;
   final bool isCropExportPanelOpen;
+  final VoidCallback? onToggleBreakdown;
+  final bool isBreakdownVisible;
 
   /// Called with the action string 'register' | 'unregister' | 'check'
   final void Function(String, BuildContext)? onMenuAction;
@@ -62,6 +64,8 @@ class EditorToolbar extends ConsumerWidget {
     required this.commandPaletteShortcutLabel,
     this.onToggleCropExportPanel,
     this.isCropExportPanelOpen = false,
+    this.onToggleBreakdown,
+    this.isBreakdownVisible = false,
     this.onMenuAction,
   });
 
@@ -164,6 +168,23 @@ class EditorToolbar extends ConsumerWidget {
                   )
                 : const SizedBox.shrink(),
           ),
+
+          if (onToggleBreakdown != null)
+            if (isDesktop)
+              TextButton.icon(
+                onPressed: onToggleBreakdown,
+                style: isBreakdownVisible
+                    ? TextButton.styleFrom(backgroundColor: palette.accentSoft)
+                    : null,
+                icon: const Icon(Icons.photo_library_outlined, size: 17),
+                label: const Text('Breakdown'),
+              )
+            else
+              _Btn(
+                icon: Icons.photo_library_outlined,
+                tooltip: 'Animation Breakdown',
+                onPressed: onToggleBreakdown!,
+              ),
 
           // ── Right: crop, command palette, view toggles ────────────
           if (onToggleCropExportPanel != null) ...[

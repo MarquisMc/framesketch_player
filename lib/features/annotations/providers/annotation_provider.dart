@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../models/annotation_state.dart';
 import '../models/annotation_timeline_index.dart';
 import '../models/frame_marker.dart';
+import '../models/reference_pose.dart';
 import '../models/stroke.dart';
 import '../../../core/models/annotation_data.dart';
 import '../../../core/services/annotation_storage_service.dart';
@@ -520,10 +521,10 @@ class AnnotationNotifier extends StateNotifier<AnnotationState> {
           id: nextId,
           label: trimmedLabel,
           note: marker.note.trim(),
-          timeMs: _snapToFrameTimeMs(
-            marker.timeMs,
-            _effectiveFps,
-          ).clamp(0, 1 << 30).toInt(),
+          timeMs: (marker.referencePose == null
+                  ? _snapToFrameTimeMs(marker.timeMs, _effectiveFps)
+                  : marker.timeMs)
+              .clamp(0, 1 << 30),
         ),
       );
     }
@@ -801,24 +802,31 @@ class AnnotationNotifier extends StateNotifier<AnnotationState> {
     required Color color,
     String note = '',
     int? timeMs,
+    int? endTimeMs,
+    ReferencePose? referencePose,
   }) {
     if (state.annotationData == null) return;
 
     final trimmedLabel = label.trim();
     if (trimmedLabel.isEmpty) return;
 
-    final markerTimeMs = _snapToFrameTimeMs(
-      timeMs ?? ref.read(playerProvider).position.inMilliseconds,
-      _effectiveFps,
-    ).clamp(0, 1 << 30).toInt();
-
     final existingIndex = markerId == null
         ? -1
         : state.allMarkers.indexWhere((marker) => marker.id == markerId);
+    final existingMarker = existingIndex >= 0 ? state.allMarkers[existingIndex] : null;
+    final pose = referencePose ?? existingMarker?.referencePose;
+    final positionMs = timeMs ?? ref.read(playerProvider).position.inMilliseconds;
+    final markerTimeMs = (pose == null
+            ? _snapToFrameTimeMs(positionMs, _effectiveFps)
+            : positionMs)
+        .clamp(0, 1 << 30);
+    if (endTimeMs != null && endTimeMs <= markerTimeMs) return;
 
     final marker = FrameMarker(
-      id: existingIndex >= 0 ? state.allMarkers[existingIndex].id : _uuid.v4(),
+      id: existingMarker?.id ?? _uuid.v4(),
       timeMs: markerTimeMs,
+      endTimeMs: endTimeMs,
+      referencePose: pose,
       label: trimmedLabel,
       note: note.trim(),
       color: color,
@@ -882,7 +890,19 @@ class AnnotationNotifier extends StateNotifier<AnnotationState> {
   Future<void> seekToMarker(FrameMarker marker) async {
     await ref
         .read(playerProvider.notifier)
-        .seek(_toExactFramePosition(marker.timeMs));
+        .seek(
+          marker.referencePose == null
+              ? _toExactFramePosition(marker.timeMs)
+              : Duration(milliseconds: marker.timeMs),
+        );
+  }
+
+  Future<void> replayMarkerRange(FrameMarker marker) async {
+    final endMs = marker.endTimeMs;
+    if (endMs == null || endMs <= marker.timeMs) return;
+    await ref
+        .read(playerProvider.notifier)
+        .replayRange(_toExactFramePosition(marker.timeMs), endMs);
   }
 
   /// Set current color

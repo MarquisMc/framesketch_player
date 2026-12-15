@@ -325,13 +325,21 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         // Check loop boundaries and seek if needed
         final loopNotifier = _ref.read(loopProvider.notifier);
         final seekPosition = loopNotifier.checkLoopBoundary(position);
-        if (seekPosition != null) {
+        if (seekPosition != null && !_startingRangeReplay) {
           final wasPlaying = state.isPlaying;
           // Use Future.microtask to avoid state update during build
           Future.microtask(() async {
+            if (!mounted ||
+                _startingRangeReplay ||
+                !identical(state.player, player)) {
+              return;
+            }
             await seek(seekPosition);
             // Resume playback if it was playing before the loop
-            if (wasPlaying) {
+            if (mounted &&
+                wasPlaying &&
+                !_startingRangeReplay &&
+                identical(state.player, player)) {
               await play();
               // Ensure state reflects playing status
               state = state.copyWith(isPlaying: true);
@@ -480,6 +488,31 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _frameStepTargetMs = null;
     await _setStillFrameAudioMuted(false);
     await state.player?.play();
+  }
+
+  bool _startingRangeReplay = false;
+
+  Future<void> replayRange(Duration start, int endMs) async {
+    final player = state.player;
+    if (player == null ||
+        _startingRangeReplay ||
+        start.isNegative ||
+        endMs <= start.inMilliseconds ||
+        endMs > state.duration.inMilliseconds) {
+      return;
+    }
+
+    _startingRangeReplay = true;
+    try {
+      await seek(start);
+      if (!mounted || !identical(state.player, player)) return;
+      _ref
+          .read(loopProvider.notifier)
+          .setSectionRange(start.inMilliseconds, endMs);
+      await play();
+    } finally {
+      _startingRangeReplay = false;
+    }
   }
 
   /// Pause video

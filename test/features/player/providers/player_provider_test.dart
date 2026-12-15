@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:framesketch_player/core/models/video_metadata.dart';
+import 'package:framesketch_player/features/loop/providers/loop_provider.dart';
 import 'package:framesketch_player/features/player/providers/player_provider.dart';
 
 class _SeededPlayerNotifier extends PlayerNotifier {
@@ -10,6 +11,23 @@ class _SeededPlayerNotifier extends PlayerNotifier {
 }
 
 void main() {
+  test('a replay range replaces previous loop points and wraps at its end', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final loop = container.read(loopProvider.notifier);
+
+    loop.setSectionRange(100, 200);
+    loop.setSectionRange(350, 600);
+
+    expect(loop.checkLoopBoundary(const Duration(milliseconds: 599)), isNull);
+    expect(
+      loop.checkLoopBoundary(const Duration(milliseconds: 600)),
+      const Duration(milliseconds: 350),
+    );
+    loop.clearLoop();
+    expect(loop.checkLoopBoundary(const Duration(milliseconds: 600)), isNull);
+  });
+
   group('PlayerNotifier playback FPS', () {
     test('recalculates total frames when playback FPS changes or resets', () {
       final container = ProviderContainer();

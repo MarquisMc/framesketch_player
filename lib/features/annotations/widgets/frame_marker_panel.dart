@@ -40,10 +40,14 @@ Future<void> openMarkerEditorDialog({
       initialColor: marker?.color ?? defaultColor,
       frameNumber: currentFrame,
       timecode: TimecodeFormatter.format(Duration(milliseconds: markerTimeMs)),
+      fps: fps,
+      durationMs: playerState.duration.inMilliseconds,
+      initialEndTimeMs: marker?.endTimeMs,
     ),
   );
 
   if (!context.mounted || draft == null) return;
+  if (!identical(ref.read(playerProvider).player, playerState.player)) return;
 
   ref
       .read(annotationProvider.notifier)
@@ -52,7 +56,8 @@ Future<void> openMarkerEditorDialog({
         label: draft.label,
         note: draft.note,
         color: draft.color,
-        timeMs: marker?.timeMs,
+        timeMs: markerTimeMs,
+        endTimeMs: draft.endTimeMs,
       );
 }
 
@@ -290,6 +295,7 @@ class _FrameMarkerPanelState extends ConsumerState<FrameMarkerPanel> {
             currentMarker: currentMarker,
             annotationNotifier: annotationNotifier,
             fps: fps,
+            durationMs: playerState.duration.inMilliseconds,
             defaultColor: defaultColor,
           ),
           crossFadeState: _isExpanded
@@ -309,6 +315,7 @@ class _FrameMarkerPanelState extends ConsumerState<FrameMarkerPanel> {
     required FrameMarker? currentMarker,
     required AnnotationNotifier annotationNotifier,
     required double fps,
+    required int durationMs,
     required Color defaultColor,
   }) {
     if (!hasVideo) {
@@ -345,10 +352,29 @@ class _FrameMarkerPanelState extends ConsumerState<FrameMarkerPanel> {
             key: ValueKey(marker.id),
             marker: marker,
             frameNumber: frameNumber,
-            timecode: timecode,
+            timecode: marker.endTimeMs == null
+                ? timecode
+                : '$timecode – ${TimecodeFormatter.format(Duration(milliseconds: marker.endTimeMs!))}',
             isCurrent: isCurrent,
             palette: palette,
             onTap: () => annotationNotifier.seekToMarker(marker),
+            onReplay:
+                marker.endTimeMs != null &&
+                    marker.endTimeMs! > marker.timeMs &&
+                    marker.endTimeMs! <= durationMs
+                ? () async {
+                    try {
+                      await annotationNotifier.replayMarkerRange(marker);
+                    } catch (_) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Could not replay this range.'),
+                        ),
+                      );
+                    }
+                  }
+                : null,
             onEdit: () =>
                 _openMarkerEditor(defaultColor: defaultColor, marker: marker),
             onDelete: () => annotationNotifier.deleteMarker(marker.id),
@@ -443,6 +469,7 @@ class _MarkerTile extends StatefulWidget {
   final bool isCurrent;
   final AppPalette palette;
   final VoidCallback onTap;
+  final VoidCallback? onReplay;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -454,6 +481,7 @@ class _MarkerTile extends StatefulWidget {
     required this.isCurrent,
     required this.palette,
     required this.onTap,
+    this.onReplay,
     required this.onEdit,
     required this.onDelete,
   });
@@ -601,6 +629,12 @@ class _MarkerTileState extends State<_MarkerTile> {
                         ],
                       ),
                     ),
+                    if (widget.onReplay != null)
+                      TextButton.icon(
+                        onPressed: widget.onReplay,
+                        icon: const Icon(Icons.replay, size: 16),
+                        label: const Text('Replay'),
+                      ),
                     // Hover-reveal actions
                     AnimatedOpacity(
                       opacity: _hovered ? 1.0 : 0.0,
@@ -741,6 +775,9 @@ class _MarkerEditorDialog extends StatefulWidget {
   final Color initialColor;
   final int frameNumber;
   final String timecode;
+  final double fps;
+  final int durationMs;
+  final int? initialEndTimeMs;
 
   const _MarkerEditorDialog({
     required this.initialLabel,
@@ -748,6 +785,9 @@ class _MarkerEditorDialog extends StatefulWidget {
     required this.initialColor,
     required this.frameNumber,
     required this.timecode,
+    required this.fps,
+    required this.durationMs,
+    required this.initialEndTimeMs,
   });
 
   @override
@@ -757,6 +797,7 @@ class _MarkerEditorDialog extends StatefulWidget {
 class _MarkerEditorDialogState extends State<_MarkerEditorDialog> {
   late final TextEditingController _labelController;
   late final TextEditingController _noteController;
+  late final TextEditingController _endFrameController;
   late Color _selectedColor;
 
   @override
@@ -764,6 +805,10 @@ class _MarkerEditorDialogState extends State<_MarkerEditorDialog> {
     super.initState();
     _labelController = TextEditingController(text: widget.initialLabel);
     _noteController = TextEditingController(text: widget.initialNote);
+    final endMs = widget.initialEndTimeMs;
+    _endFrameController = TextEditingController(
+      text: endMs == null ? '' : '${_frameFromMs(endMs, widget.fps)}',
+    );
     _selectedColor = widget.initialColor;
   }
 
@@ -771,6 +816,7 @@ class _MarkerEditorDialogState extends State<_MarkerEditorDialog> {
   void dispose() {
     _labelController.dispose();
     _noteController.dispose();
+    _endFrameController.dispose();
     super.dispose();
   }
 
@@ -778,6 +824,14 @@ class _MarkerEditorDialogState extends State<_MarkerEditorDialog> {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final swatches = palette.annotationSwatches;
+    final endText = _endFrameController.text.trim();
+    final endFrame = int.tryParse(endText);
+    final maxEndFrame = (widget.durationMs * widget.fps / 1000).floor();
+    final validEnd =
+        endText.isEmpty ||
+        (endFrame != null &&
+            endFrame > widget.frameNumber &&
+            endFrame <= maxEndFrame);
 
     return AlertDialog(
       title: const Text('Marker Details'),
@@ -811,6 +865,19 @@ class _MarkerEditorDialogState extends State<_MarkerEditorDialog> {
                 decoration: const InputDecoration(
                   labelText: 'Label',
                   hintText: 'Bad frame, timing issue, crop start...',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _endFrameController,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: 'End frame (optional)',
+                  helperText: 'Replay loops back just before this frame.',
+                  errorText: validEnd
+                      ? null
+                      : 'Enter a frame from ${widget.frameNumber + 1} to $maxEndFrame.',
                 ),
               ),
               const SizedBox(height: 12),
@@ -857,19 +924,27 @@ class _MarkerEditorDialogState extends State<_MarkerEditorDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () {
-            final label = _labelController.text.trim();
-            if (label.isEmpty) {
-              return;
-            }
-            Navigator.of(context).pop(
-              _MarkerDraft(
-                label: label,
-                note: _noteController.text.trim(),
-                color: _selectedColor,
-              ),
-            );
-          },
+          onPressed: !validEnd
+              ? null
+              : () {
+                  final label = _labelController.text.trim();
+                  if (label.isEmpty) {
+                    return;
+                  }
+                  Navigator.of(context).pop(
+                    _MarkerDraft(
+                      label: label,
+                      note: _noteController.text.trim(),
+                      color: _selectedColor,
+                      endTimeMs: endFrame == null
+                          ? null
+                          : (endFrame * 1000 / widget.fps).round().clamp(
+                              0,
+                              widget.durationMs,
+                            ),
+                    ),
+                  );
+                },
           child: const Text('Save'),
         ),
       ],
@@ -951,11 +1026,13 @@ class _MarkerDraft {
   final String label;
   final String note;
   final Color color;
+  final int? endTimeMs;
 
   const _MarkerDraft({
     required this.label,
     required this.note,
     required this.color,
+    this.endTimeMs,
   });
 }
 

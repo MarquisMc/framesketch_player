@@ -23,6 +23,10 @@ FrameMarker _$FrameMarkerFromJson(Map<String, dynamic> json) {
 mixin _$FrameMarker {
   String get id => throw _privateConstructorUsedError;
   int get timeMs => throw _privateConstructorUsedError;
+  @JsonKey(includeIfNull: false)
+  int? get endTimeMs => throw _privateConstructorUsedError;
+  @JsonKey(includeIfNull: false)
+  ReferencePose? get referencePose => throw _privateConstructorUsedError;
   String get label => throw _privateConstructorUsedError;
   String get note => throw _privateConstructorUsedError;
   @JsonKey(fromJson: _colorFromJson, toJson: _colorToJson)
@@ -48,6 +52,8 @@ abstract class $FrameMarkerCopyWith<$Res> {
   $Res call({
     String id,
     int timeMs,
+    @JsonKey(includeIfNull: false) int? endTimeMs,
+    @JsonKey(includeIfNull: false) ReferencePose? referencePose,
     String label,
     String note,
     @JsonKey(fromJson: _colorFromJson, toJson: _colorToJson) Color color,
@@ -71,6 +77,8 @@ class _$FrameMarkerCopyWithImpl<$Res, $Val extends FrameMarker>
   $Res call({
     Object? id = null,
     Object? timeMs = null,
+    Object? endTimeMs = freezed,
+    Object? referencePose = freezed,
     Object? label = null,
     Object? note = null,
     Object? color = null,
@@ -85,6 +93,14 @@ class _$FrameMarkerCopyWithImpl<$Res, $Val extends FrameMarker>
                 ? _value.timeMs
                 : timeMs // ignore: cast_nullable_to_non_nullable
                       as int,
+            endTimeMs: freezed == endTimeMs
+                ? _value.endTimeMs
+                : endTimeMs // ignore: cast_nullable_to_non_nullable
+                      as int?,
+            referencePose: freezed == referencePose
+                ? _value.referencePose
+                : referencePose // ignore: cast_nullable_to_non_nullable
+                      as ReferencePose?,
             label: null == label
                 ? _value.label
                 : label // ignore: cast_nullable_to_non_nullable
@@ -115,6 +131,8 @@ abstract class _$$FrameMarkerImplCopyWith<$Res>
   $Res call({
     String id,
     int timeMs,
+    @JsonKey(includeIfNull: false) int? endTimeMs,
+    @JsonKey(includeIfNull: false) ReferencePose? referencePose,
     String label,
     String note,
     @JsonKey(fromJson: _colorFromJson, toJson: _colorToJson) Color color,
@@ -137,6 +155,8 @@ class __$$FrameMarkerImplCopyWithImpl<$Res>
   $Res call({
     Object? id = null,
     Object? timeMs = null,
+    Object? endTimeMs = freezed,
+    Object? referencePose = freezed,
     Object? label = null,
     Object? note = null,
     Object? color = null,
@@ -151,6 +171,14 @@ class __$$FrameMarkerImplCopyWithImpl<$Res>
             ? _value.timeMs
             : timeMs // ignore: cast_nullable_to_non_nullable
                   as int,
+        endTimeMs: freezed == endTimeMs
+            ? _value.endTimeMs
+            : endTimeMs // ignore: cast_nullable_to_non_nullable
+                  as int?,
+        referencePose: freezed == referencePose
+            ? _value.referencePose
+            : referencePose // ignore: cast_nullable_to_non_nullable
+                  as ReferencePose?,
         label: null == label
             ? _value.label
             : label // ignore: cast_nullable_to_non_nullable
@@ -169,11 +197,14 @@ class __$$FrameMarkerImplCopyWithImpl<$Res>
 }
 
 /// @nodoc
-@JsonSerializable()
+
+@JsonSerializable(explicitToJson: true)
 class _$FrameMarkerImpl implements _FrameMarker {
   const _$FrameMarkerImpl({
     required this.id,
     required this.timeMs,
+    @JsonKey(includeIfNull: false) this.endTimeMs,
+    @JsonKey(includeIfNull: false) this.referencePose,
     required this.label,
     this.note = '',
     @JsonKey(fromJson: _colorFromJson, toJson: _colorToJson)
@@ -188,6 +219,12 @@ class _$FrameMarkerImpl implements _FrameMarker {
   @override
   final int timeMs;
   @override
+  @JsonKey(includeIfNull: false)
+  final int? endTimeMs;
+  @override
+  @JsonKey(includeIfNull: false)
+  final ReferencePose? referencePose;
+  @override
   final String label;
   @override
   @JsonKey()
@@ -198,7 +235,7 @@ class _$FrameMarkerImpl implements _FrameMarker {
 
   @override
   String toString() {
-    return 'FrameMarker(id: $id, timeMs: $timeMs, label: $label, note: $note, color: $color)';
+    return 'FrameMarker(id: $id, timeMs: $timeMs, endTimeMs: $endTimeMs, referencePose: $referencePose, label: $label, note: $note, color: $color)';
   }
 
   @override
@@ -208,6 +245,10 @@ class _$FrameMarkerImpl implements _FrameMarker {
             other is _$FrameMarkerImpl &&
             (identical(other.id, id) || other.id == id) &&
             (identical(other.timeMs, timeMs) || other.timeMs == timeMs) &&
+            (identical(other.endTimeMs, endTimeMs) ||
+                other.endTimeMs == endTimeMs) &&
+            (identical(other.referencePose, referencePose) ||
+                other.referencePose == referencePose) &&
             (identical(other.label, label) || other.label == label) &&
             (identical(other.note, note) || other.note == note) &&
             (identical(other.color, color) || other.color == color));
@@ -215,7 +256,16 @@ class _$FrameMarkerImpl implements _FrameMarker {
 
   @JsonKey(includeFromJson: false, includeToJson: false)
   @override
-  int get hashCode => Object.hash(runtimeType, id, timeMs, label, note, color);
+  int get hashCode => Object.hash(
+    runtimeType,
+    id,
+    timeMs,
+    endTimeMs,
+    referencePose,
+    label,
+    note,
+    color,
+  );
 
   /// Create a copy of FrameMarker
   /// with the given fields replaced by the non-null parameter values.
@@ -235,6 +285,8 @@ abstract class _FrameMarker implements FrameMarker {
   const factory _FrameMarker({
     required final String id,
     required final int timeMs,
+    @JsonKey(includeIfNull: false) final int? endTimeMs,
+    @JsonKey(includeIfNull: false) final ReferencePose? referencePose,
     required final String label,
     final String note,
     @JsonKey(fromJson: _colorFromJson, toJson: _colorToJson)
@@ -248,6 +300,12 @@ abstract class _FrameMarker implements FrameMarker {
   String get id;
   @override
   int get timeMs;
+  @override
+  @JsonKey(includeIfNull: false)
+  int? get endTimeMs;
+  @override
+  @JsonKey(includeIfNull: false)
+  ReferencePose? get referencePose;
   @override
   String get label;
   @override

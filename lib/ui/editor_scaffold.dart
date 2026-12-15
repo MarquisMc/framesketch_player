@@ -7,6 +7,7 @@ import '../features/player/widgets/playback_controls.dart';
 import '../features/timeline/widgets/timeline_scrubber.dart';
 import '../features/annotations/widgets/drawing_tools_panel.dart';
 import '../features/annotations/widgets/annotation_keyframe_timeline.dart';
+import '../features/annotations/widgets/reference_breakdown_panel.dart';
 import '../features/annotations/providers/annotation_keyframe_timeline_provider.dart';
 import '../features/crop/providers/crop_provider.dart';
 import '../features/crop/widgets/crop_controls.dart';
@@ -93,6 +94,9 @@ class EditorScaffold extends ConsumerStatefulWidget {
 class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
   bool _fullscreenControlsHovered = false;
   bool _fullscreenControlsLocked = false;
+  bool _showBreakdown = false;
+
+  void _toggleBreakdown() => setState(() => _showBreakdown = !_showBreakdown);
 
   bool get isFullscreen => widget.isFullscreen;
   bool get showInspector => widget.showInspector;
@@ -334,6 +338,8 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
           commandPaletteShortcutLabel: commandPaletteShortcutLabel,
           onToggleCropExportPanel: onToggleCropExportPanel,
           isCropExportPanelOpen: isCropExportPanelOpen,
+          onToggleBreakdown: isCropWorkspaceActive ? null : _toggleBreakdown,
+          isBreakdownVisible: _showBreakdown,
           onMenuAction: onMenuAction,
         ),
         Divider(height: 1, thickness: 1, color: palette.border),
@@ -357,11 +363,16 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
               // Center: canvas
               const Expanded(child: VideoViewport(showOverlays: true)),
 
-              if (showInspector && !isCropWorkspaceActive) ...[
+              if (!isCropWorkspaceActive &&
+                  (showInspector || _showBreakdown)) ...[
                 VerticalDivider(width: 1, thickness: 1, color: palette.border),
-
-                // Right: inspector panel
-                const SizedBox(width: 220, child: InspectorPanel()),
+                if (_showBreakdown)
+                  SizedBox(
+                    width: 288,
+                    child: ReferenceBreakdownPanel(onClose: _toggleBreakdown),
+                  )
+                else
+                  const SizedBox(width: 220, child: InspectorPanel()),
               ],
 
               if (isCropExportPanelOpen) ...[
@@ -427,6 +438,8 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
           commandPaletteShortcutLabel: commandPaletteShortcutLabel,
           onToggleCropExportPanel: null,
           isCropExportPanelOpen: false,
+          onToggleBreakdown: isCropWorkspaceActive ? null : _toggleBreakdown,
+          isBreakdownVisible: _showBreakdown,
           onMenuAction: onMenuAction,
         ),
         Divider(height: 1, thickness: 1, color: palette.border),
@@ -443,6 +456,13 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
 
               // Canvas
               const Expanded(child: VideoViewport(showOverlays: true)),
+              if (_showBreakdown && !isCropWorkspaceActive) ...[
+                VerticalDivider(width: 1, thickness: 1, color: palette.border),
+                SizedBox(
+                  width: 254,
+                  child: ReferenceBreakdownPanel(onClose: _toggleBreakdown),
+                ),
+              ],
             ],
           ),
         ),
@@ -492,12 +512,16 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
           commandPaletteShortcutLabel: commandPaletteShortcutLabel,
           onToggleCropExportPanel: null,
           isCropExportPanelOpen: false,
+          onToggleBreakdown: _toggleBreakdown,
+          isBreakdownVisible: _showBreakdown,
           onMenuAction: onMenuAction,
         ),
         Divider(height: 1, thickness: 1, color: palette.border),
 
         // Canvas (most of the screen)
         const Expanded(child: VideoViewport(showOverlays: true)),
+        if (_showBreakdown)
+          Expanded(child: ReferenceBreakdownPanel(onClose: _toggleBreakdown)),
 
         Divider(height: 1, thickness: 1, color: palette.border),
         _buildBottomControls(context, ref),
