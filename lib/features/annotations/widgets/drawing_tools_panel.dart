@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_palette.dart';
 import '../models/stroke.dart';
 import '../providers/annotation_provider.dart';
+import '../providers/annotation_view_provider.dart';
 import 'annotation_size_control.dart';
 import 'eraser_tool_icon.dart';
 import '../../loop/providers/loop_provider.dart';
@@ -47,19 +48,7 @@ class _DrawingToolsPanelState extends ConsumerState<DrawingToolsPanel> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header
-            Container(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                'Annotation Tools',
-                style: TextStyle(
-                  color: _palette.textPrimary,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-
+            const _ViewControls(),
             Divider(height: 1, color: _palette.border),
 
             // Keyframe mode
@@ -614,6 +603,64 @@ class _DrawingToolsPanelState extends ConsumerState<DrawingToolsPanel> {
             },
             child: Text('Clear All', style: TextStyle(color: _palette.error)),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ViewControls extends ConsumerWidget {
+  const _ViewControls();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = AppPalette.of(context);
+    final visible = ref.watch(annotationsVisibleProvider);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Annotation Tools',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: visible ? 'Hide annotations' : 'Show annotations',
+                icon: Icon(
+                  visible
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  size: 21,
+                ),
+                color: visible ? palette.textPrimary : palette.accentBright,
+                onPressed: () {
+                  if (visible) {
+                    ref
+                        .read(annotationProvider.notifier)
+                        .finalizePendingTextStroke();
+                  }
+                  ref.read(annotationsVisibleProvider.notifier).state =
+                      !visible;
+                },
+              ),
+            ],
+          ),
+          if (!visible)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Annotations hidden',
+                style: TextStyle(color: palette.accentBright, fontSize: 12),
+              ),
+            ),
         ],
       ),
     );

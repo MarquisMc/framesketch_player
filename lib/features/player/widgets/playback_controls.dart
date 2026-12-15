@@ -5,6 +5,7 @@ import '../../../core/theme/app_palette.dart';
 import '../providers/player_provider.dart';
 import '../../../core/utils/timecode_formatter.dart';
 import '../../loop/widgets/loop_controls.dart';
+import '../../annotations/providers/annotation_view_provider.dart';
 
 /// Button that repeats action when held down
 class _HoldableButton extends StatefulWidget {
@@ -287,6 +288,9 @@ class PlaybackControls extends ConsumerWidget {
 
             const SizedBox(width: 16),
 
+            const _VideoOpacityControl(),
+            const SizedBox(width: 12),
+
             // Frame step backward
             _HoldableButton(
               icon: Icon(
@@ -427,6 +431,52 @@ class PlaybackControls extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _VideoOpacityControl extends ConsumerWidget {
+  const _VideoOpacityControl();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final opacity = ref.watch(videoOpacityProvider);
+    final palette = AppPalette.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Tooltip(
+          message: 'Video opacity',
+          child: Icon(Icons.opacity, size: 19, color: palette.textSecondary),
+        ),
+        SizedBox(
+          width: 100,
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 3,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+            ),
+            child: Slider(
+              key: const ValueKey('video-opacity'),
+              value: opacity,
+              divisions: 100,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              semanticFormatterCallback: (v) =>
+                  'Video opacity ${(v * 100).round()}%',
+              onChanged: (v) =>
+                  ref.read(videoOpacityProvider.notifier).state = v,
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 36,
+          child: Text(
+            '${(opacity * 100).round()}%',
+            style: TextStyle(color: palette.textSecondary, fontSize: 12),
+          ),
+        ),
+      ],
     );
   }
 }

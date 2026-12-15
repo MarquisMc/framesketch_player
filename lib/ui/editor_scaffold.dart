@@ -579,14 +579,20 @@ class _CompactToolsStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    // We just show the DrawingToolsPanel in a narrower form.
-    // Use a constrained box + clip so we only show the icon portion.
-    return SizedBox(
+    return Container(
       width: 56,
-      child: ClipRect(
-        child: ColoredBox(
-          color: palette.panel,
-          child: const DrawingToolsPanel(),
+      color: palette.panel,
+      alignment: Alignment.topCenter,
+      child: IconButton(
+        tooltip: 'Annotation Tools',
+        icon: const Icon(Icons.draw_outlined),
+        onPressed: () => showDialog<void>(
+          context: context,
+          builder: (_) => const Dialog(
+            alignment: Alignment.centerLeft,
+            insetPadding: EdgeInsets.all(12),
+            child: DrawingToolsPanel(),
+          ),
         ),
       ),
     );

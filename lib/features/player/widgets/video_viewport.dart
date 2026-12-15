@@ -9,6 +9,7 @@ import '../../../core/theme/app_palette.dart';
 import '../../settings/providers/keyboard_shortcuts_provider.dart';
 import '../providers/player_provider.dart';
 import '../../annotations/widgets/annotation_overlay.dart';
+import '../../annotations/providers/annotation_view_provider.dart';
 import '../../annotations/widgets/pose_onion.dart';
 import '../../crop/widgets/crop_overlay.dart';
 
@@ -201,16 +202,21 @@ class _ZoomableVideoSurfaceState extends ConsumerState<_ZoomableVideoSurface> {
     final content = Stack(
       fit: StackFit.expand,
       children: [
-        RepaintBoundary(
-          child: Video(
-            key: ValueKey(widget.sourceIdentity ?? widget.controller.hashCode),
-            controller: widget.controller,
-            controls: null,
+        Opacity(
+          opacity: ref.watch(videoOpacityProvider),
+          child: RepaintBoundary(
+            child: Video(
+              key: ValueKey(
+                widget.sourceIdentity ?? widget.controller.hashCode,
+              ),
+              controller: widget.controller,
+              controls: null,
+            ),
           ),
         ),
         if (widget.showOverlays) ...[
           if (widget.breakdown) const PoseOnion(),
-          const AnnotationOverlay(),
+          if (ref.watch(annotationsVisibleProvider)) const AnnotationOverlay(),
           CropOverlay(viewportSize: widget.viewportSize),
         ],
       ],
