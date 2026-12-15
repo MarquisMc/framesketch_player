@@ -11,6 +11,8 @@ import '../../../core/utils/timecode_formatter.dart';
 import '../../loop/providers/loop_provider.dart';
 import '../../player/providers/player_provider.dart';
 import '../models/frame_marker.dart';
+import '../providers/breakdown_provider.dart';
+import 'pose_onion.dart';
 import '../models/reference_pose.dart';
 import '../providers/annotation_provider.dart';
 import '../services/reference_pose_image.dart';
@@ -31,61 +33,60 @@ class _ReferenceBreakdownPanelState
   bool _editing = false;
   bool _exporting = false;
 
-  Future<void> _editPose([FrameMarker? marker]) async {
+  Future<void> _capture() async {
     if (_editing) return;
     final video = ref.read(playerProvider);
     final player = video.player;
-    final data = ref.read(annotationProvider).annotationData;
-    if (player == null || data == null) return;
-    final playerNotifier = ref.read(playerProvider.notifier);
-    final annotations = ref.read(annotationProvider.notifier);
-    bool sourceIsCurrent() =>
+    final id = ref.read(annotationProvider).annotationData?.videoId;
+    if (player == null || id == null) return;
+    bool current() =>
+        mounted &&
         identical(ref.read(playerProvider).player, player) &&
-        ref.read(annotationProvider).annotationData?.videoId == data.videoId;
-
+        ref.read(annotationProvider).annotationData?.videoId == id;
     setState(() => _editing = true);
     try {
-      var position = Duration(milliseconds: marker?.timeMs ?? 0);
-      var still = marker?.referencePose?.referencePng;
-      if (still == null) {
-        await playerNotifier.pause();
-        if (!mounted || !sourceIsCurrent()) return;
-        position = ref.read(playerProvider).position;
-        final screenshot = await player.screenshot();
-        if (screenshot == null) {
-          throw const FormatException('No frame available.');
-        }
-        still = await encodeReferencePoseStill(screenshot);
-        if (!mounted || !sourceIsCurrent()) return;
-        if (ref.read(playerProvider).position != position) {
-          _message(
-            'The playhead moved during capture. Try again while paused.',
-          );
+      await ref.read(playerProvider.notifier).pause();
+      if (!mounted || !current()) return;
+      final pos = ref.read(playerProvider).position;
+      final ms = pos.inMilliseconds;
+      final existing = ref
+          .read(annotationMarkersProvider)
+          .where((m) => m.referencePose != null && m.timeMs == ms)
+          .firstOrNull;
+      if (existing == null) {
+        final image = await player.screenshot();
+        if (image == null) throw const FormatException();
+        final still = await encodeReferencePoseStill(image);
+        if (!mounted || !current()) return;
+        if (ref.read(playerProvider).position != pos) {
+          _message('Playhead moved. Pause and capture again.');
           return;
         }
+        ref
+            .read(annotationProvider.notifier)
+            .upsertMarker(
+              timeMs: ms,
+              label:
+                  'Pose ${ref.read(annotationMarkersProvider).where((m) => m.referencePose != null).length + 1}',
+              color: AppPalette.of(context).annotationSwatches.first,
+              referencePose: ReferencePose(
+                kind: ReferencePoseKind.other,
+                referencePng: still,
+              ),
+            );
       }
-
-      if (!mounted || !sourceIsCurrent()) return;
-      final draft = await showDialog<_PoseDraft>(
-        context: context,
-        builder: (context) => _PoseDialog(
-          marker: marker,
-          timecode: TimecodeFormatter.format(position),
-          still: still!,
-        ),
-      );
-      if (!mounted || !sourceIsCurrent() || draft == null) return;
-      annotations.upsertMarker(
-        markerId: marker?.id,
-        timeMs: position.inMilliseconds,
-        endTimeMs: marker?.endTimeMs,
-        label: draft.label,
-        note: draft.note,
-        color: marker?.color ?? AppPalette.of(context).annotationSwatches.first,
-        referencePose: draft.pose,
-      );
+      final range = ref.read(studyRange);
+      if (range != null && (ms < range.timeMs || ms > range.endTimeMs!)) {
+        ref.read(selectedRangeId.notifier).state = null;
+        _message('Outside the range. Showing all poses.');
+      }
+      final pose = ref.read(studyPoses).firstWhere((m) => m.timeMs == ms);
+      ref.read(selectedPoseId.notifier).state = pose.id;
+      if (existing != null) _message('This pose is already saved.');
     } catch (_) {
-      if (mounted) _message('Could not capture the frame. Try another frame.');
+      if (mounted) {
+        _message('Could not capture the frame. Try again while paused.');
+      }
     } finally {
       if (mounted) setState(() => _editing = false);
     }
@@ -95,6 +96,7 @@ class _ReferenceBreakdownPanelState
     if (_exporting) return;
     final data = ref.read(annotationProvider).annotationData;
     if (data == null) return;
+    final poses = ref.read(studyPoses);
     final source = ref.read(playerProvider);
     final baseName = FrameMarkerFileService().buildSuggestedBaseName(data);
     setState(() => _exporting = true);
@@ -111,7 +113,7 @@ class _ReferenceBreakdownPanelState
         buildReferenceStudySheet(
           sourceTitle: source.currentDisplayLabel ?? baseName,
           youtubeUrl: data.youtubeUrl,
-          markers: data.markers,
+          markers: poses,
         ),
       );
       if (mounted) _message('Study sheet saved.');
@@ -128,6 +130,126 @@ class _ReferenceBreakdownPanelState
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  @override
+  Widget build(BuildContext context) {
+    final pose = ref.watch(inspectedPose);
+    final ready =
+        ref.watch(
+          playerProvider.select((s) => s.player != null && !s.isLoading),
+        ) &&
+        ref.watch(annotationProvider.select((s) => s.annotationData != null));
+    ref.listen(capturePoseRequest, (_, _) {
+      if (ready) _capture();
+    });
+    final enabled = ref.watch(onionEnabled);
+    final palette = AppPalette.of(context);
+    return Material(
+      color: palette.panel,
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  'Pose inspector',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Export visible poses as study sheet',
+                onPressed: pose == null || _exporting ? null : _exportSheet,
+                icon: const Icon(Icons.download_outlined, size: 19),
+              ),
+              IconButton(
+                tooltip: 'Close breakdown',
+                onPressed: widget.onClose,
+                icon: const Icon(Icons.close, size: 18),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: ready && !_editing ? _capture : null,
+                icon: const Icon(Icons.add_a_photo_outlined, size: 17),
+                label: Text(
+                  _editing ? 'Capturing...' : 'Capture pose    Shift+P',
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(12),
+              children: [
+                Row(
+                  children: [
+                    const Expanded(child: Text('Onion skin')),
+                    Switch(
+                      value: enabled,
+                      onChanged: (v) =>
+                          ref.read(onionEnabled.notifier).state = v,
+                    ),
+                  ],
+                ),
+                if (enabled) ...[
+                  const Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Previous',
+                        style: TextStyle(color: Colors.lightBlueAccent),
+                      ),
+                      Text(
+                        'Next',
+                        style: TextStyle(color: Colors.orangeAccent),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: ref.watch(onionOpacity),
+                    min: 0.05,
+                    max: 0.8,
+                    onChanged: (v) => ref.read(onionOpacity.notifier).state = v,
+                  ),
+                  const Text(
+                    'Pause to see neighboring poses.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ],
+                const Divider(),
+                if (pose == null)
+                  const Text(
+                    'Find a key moment and capture it. Select a thumbnail below to revisit a pose.',
+                  )
+                else
+                  _Inspector(key: ValueKey(pose.id), marker: pose),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class PoseFilmstrip extends ConsumerStatefulWidget {
+  const PoseFilmstrip({super.key});
+  @override
+  ConsumerState<PoseFilmstrip> createState() => _FilmstripState();
+}
+
+class _FilmstripState extends ConsumerState<PoseFilmstrip> {
+  final scroll = ScrollController();
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
   Future<void> _jumpToPose(FrameMarker marker) async {
     final player = ref.read(playerProvider).player;
     try {
@@ -139,166 +261,253 @@ class _ReferenceBreakdownPanelState
       if (loop.isSectionLoopActive && marker.timeMs >= loop.loopEndMs!) {
         ref.read(loopProvider.notifier).toggleSectionLoop();
       }
+      ref.read(selectedPoseId.notifier).state = marker.id;
       await ref.read(annotationProvider.notifier).seekToMarker(marker);
     } catch (_) {
-      if (mounted) _message('Could not jump to the saved pose.');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not jump to the saved pose.')),
+        );
+      }
     }
   }
 
+  void _range(List<FrameMarker> poses) {
+    final notifier = ref.read(annotationProvider.notifier);
+    final start = poses.first.timeMs;
+    final end = poses.last.timeMs;
+    final existing = ref
+        .read(studyRanges)
+        .where((m) => m.timeMs == start && m.endTimeMs == end)
+        .firstOrNull;
+    if (existing == null) {
+      notifier.upsertMarker(
+        label: 'Study ${ref.read(studyRanges).length + 1}',
+        timeMs: start,
+        preserveTime: true,
+        endTimeMs: end,
+        color: Colors.teal,
+      );
+    }
+    final range =
+        existing ??
+        ref
+            .read(studyRanges)
+            .where((m) => m.timeMs == start && m.endTimeMs == end)
+            .lastOrNull;
+    ref.read(selectedRangeId.notifier).state = range?.id;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final poses = ref.watch(studyPoses);
+    final selected = ref.watch(inspectedPose);
+    final range = ref.watch(studyRange);
+    final ranges = ref.watch(studyRanges);
+    final rate = ref.watch(studyRate);
     final palette = AppPalette.of(context);
-    final canCapture =
-        ref.watch(playerProvider.select((state) => state.player != null)) &&
-        ref.watch(
-          annotationProvider.select((state) => state.annotationData != null),
-        );
-    final markers = ref
-        .watch(annotationMarkersProvider)
-        .where((marker) => marker.referencePose != null)
-        .toList();
-
+    ref.listen(inspectedPose.select((p) => p?.id), (_, id) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !scroll.hasClients) return;
+        final index = ref.read(studyPoses).indexWhere((p) => p.id == id);
+        if (index < 0) return;
+        final x = index * 164.0;
+        final width = scroll.position.viewportDimension;
+        if (x < scroll.offset || x + 112 > scroll.offset + width) {
+          scroll.animateTo(
+            (x - width / 2 + 56).clamp(0.0, scroll.position.maxScrollExtent),
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+    });
     return Material(
       color: palette.panel,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 12, right: 4, top: 4),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Animation Breakdown',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+          const Divider(height: 1),
+          SizedBox(
+            height: 36,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  const SizedBox(width: 12),
+                  Text(
+                    '${poses.length} poses',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Close breakdown',
-                  icon: const Icon(Icons.close, size: 18),
-                  onPressed: widget.onClose,
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: canCapture && !_editing
-                        ? () => _editPose()
-                        : null,
-                    icon: const Icon(Icons.add_a_photo_outlined, size: 17),
-                    label: const Text('Capture pose'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.outlined(
-                  tooltip: 'Export study sheet',
-                  onPressed: markers.isEmpty || _exporting
-                      ? null
-                      : _exportSheet,
-                  icon: const Icon(Icons.file_download_outlined, size: 20),
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: palette.border),
-          Expanded(
-            child: markers.isEmpty
-                ? SingleChildScrollView(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      'Pause on a key pose and capture it to start your study.',
-                      style: TextStyle(color: palette.textSecondary),
+                  const SizedBox(width: 18),
+                  DropdownButtonHideUnderline(
+                    child: DropdownButton<double>(
+                      value: ref.watch(targetRate) ?? 0,
+                      items: [
+                        DropdownMenuItem(
+                          value: 0.0,
+                          child: Text(
+                            'Source ${ref.watch(playerProvider.select((s) => s.sourceFps ?? 30.0)).toStringAsFixed(2)} fps',
+                          ),
+                        ),
+                        for (final fps in [12, 24, 30, 60])
+                          DropdownMenuItem(
+                            value: fps.toDouble(),
+                            child: Text('$fps fps'),
+                          ),
+                      ],
+                      onChanged: (v) => ref.read(targetRate.notifier).state =
+                          v == 0 ? null : v,
                     ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: markers.length,
-                    separatorBuilder: (context, index) =>
-                        const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      final marker = markers[index];
-                      return _PoseCard(
-                        key: ValueKey(marker.id),
-                        marker: marker,
-                        onEdit: _editing ? null : () => _editPose(marker),
-                        onJump: () => _jumpToPose(marker),
-                      );
-                    },
                   ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PoseCard extends StatelessWidget {
-  const _PoseCard({
-    super.key,
-    required this.marker,
-    required this.onEdit,
-    required this.onJump,
-  });
-
-  final FrameMarker marker;
-  final VoidCallback? onEdit;
-  final VoidCallback onJump;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    final pose = marker.referencePose!;
-    final timecode = TimecodeFormatter.format(
-      Duration(milliseconds: marker.timeMs),
-    );
-    return Material(
-      color: palette.panelElevated,
-      borderRadius: BorderRadius.circular(8),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Tooltip(
-            message: 'Go to $timecode',
-            child: Semantics(
-              button: true,
-              label: 'Go to ${marker.label} at $timecode',
-              child: InkWell(
-                onTap: onJump,
-                child: _PoseStills(pose: pose),
+                  const VerticalDivider(width: 24),
+                  SizedBox(
+                    width: 145,
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        isExpanded: true,
+                        value: range?.id ?? '',
+                        items: [
+                          const DropdownMenuItem(
+                            value: '',
+                            child: Text('All poses'),
+                          ),
+                          for (final m in ranges)
+                            DropdownMenuItem(
+                              value: m.id,
+                              child: Text(
+                                m.label,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) =>
+                            ref.read(selectedRangeId.notifier).state = v,
+                      ),
+                    ),
+                  ),
+                  if (range == null)
+                    TextButton.icon(
+                      onPressed:
+                          poses.length >= 2 &&
+                              poses.last.timeMs > poses.first.timeMs
+                          ? () => _range(poses)
+                          : null,
+                      icon: const Icon(Icons.add, size: 16),
+                      label: const Text('Range from poses'),
+                    )
+                  else
+                    TextButton.icon(
+                      onPressed: () async {
+                        try {
+                          await ref
+                              .read(annotationProvider.notifier)
+                              .replayMarkerRange(range);
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Could not replay range.'),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                      icon: const Icon(Icons.replay, size: 16),
+                      label: const Text('Replay range'),
+                    ),
+                ],
               ),
             ),
           ),
-          ListTile(
-            dense: true,
-            onTap: onJump,
-            title: Text(
-              marker.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text(
-              marker.label == pose.kind.label
-                  ? timecode
-                  : '${pose.kind.label} · $timecode',
-            ),
-            trailing: IconButton(
-              tooltip: 'Edit pose',
-              onPressed: onEdit,
-              icon: const Icon(Icons.edit_outlined, size: 18),
-            ),
-          ),
-          if (marker.note.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Text(
-                marker.note,
-                style: TextStyle(color: palette.textSecondary),
+          if (poses.isNotEmpty)
+            SizedBox(
+              height: 91,
+              child: Scrollbar(
+                controller: scroll,
+                child: ListView.builder(
+                  controller: scroll,
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 7),
+                  itemCount: poses.length,
+                  itemBuilder: (context, i) {
+                    final m = poses[i];
+                    final frame = studyFrame(m.timeMs, rate);
+                    final active = m.id == selected?.id;
+                    return Row(
+                      children: [
+                        Tooltip(
+                          message:
+                              '${m.label}  /  ${TimecodeFormatter.format(Duration(milliseconds: m.timeMs))}',
+                          child: InkWell(
+                            onTap: () => _jumpToPose(m),
+                            child: Container(
+                              width: 112,
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(7),
+                                border: Border.all(
+                                  color: active
+                                      ? Theme.of(context).colorScheme.primary
+                                      : palette.border,
+                                  width: 2,
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  Expanded(
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        PoseImage(
+                                          png: m.referencePose!.referencePng,
+                                        ),
+                                        Align(
+                                          alignment: Alignment.bottomLeft,
+                                          child: ColoredBox(
+                                            color: Colors.black87,
+                                            child: Text(
+                                              ' F$frame ',
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Text(
+                                    m.label,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (i + 1 < poses.length)
+                          SizedBox(
+                            width: 52,
+                            child: Tooltip(
+                              message: '${poses[i + 1].timeMs - m.timeMs} ms',
+                              child: Center(
+                                child: Text(
+                                  '+${studyFrame(poses[i + 1].timeMs, rate) - frame}f',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
         ],
@@ -407,41 +616,39 @@ class _StillImageState extends State<_StillImage> {
   }
 }
 
-class _PoseDraft {
-  const _PoseDraft(this.label, this.note, this.pose);
-
-  final String label;
-  final String note;
-  final ReferencePose pose;
-}
-
-class _PoseDialog extends StatefulWidget {
-  const _PoseDialog({
-    required this.marker,
-    required this.timecode,
-    required this.still,
-  });
-
-  final FrameMarker? marker;
-  final String timecode;
-  final String still;
-
+class _Inspector extends ConsumerStatefulWidget {
+  const _Inspector({super.key, required this.marker});
+  final FrameMarker marker;
   @override
-  State<_PoseDialog> createState() => _PoseDialogState();
+  ConsumerState<_Inspector> createState() => _InspectorState();
 }
 
-class _PoseDialogState extends State<_PoseDialog> {
-  late final _label = TextEditingController(text: widget.marker?.label);
-  late final _note = TextEditingController(text: widget.marker?.note);
-  late var _kind =
-      widget.marker?.referencePose?.kind ?? ReferencePoseKind.contact;
-  late String? _blocking = widget.marker?.referencePose?.blockingPng;
+class _InspectorState extends ConsumerState<_Inspector> {
+  late final _label = TextEditingController(text: widget.marker.label);
+  late final _note = TextEditingController(text: widget.marker.note);
+  late var _kind = widget.marker.referencePose!.kind;
+  late String? _blocking = widget.marker.referencePose!.blockingPng;
+  void _save() {
+    final m = widget.marker;
+    ref
+        .read(annotationProvider.notifier)
+        .upsertMarker(
+          markerId: m.id,
+          timeMs: m.timeMs,
+          endTimeMs: m.endTimeMs,
+          label: _label.text.trim().isEmpty ? _kind.label : _label.text,
+          note: _note.text,
+          color: m.color,
+          referencePose: _pose,
+        );
+  }
+
   bool _picking = false;
   String? _imageError;
 
   ReferencePose get _pose => ReferencePose(
     kind: _kind,
-    referencePng: widget.still,
+    referencePng: widget.marker.referencePose!.referencePng,
     blockingPng: _blocking,
   );
 
@@ -468,7 +675,10 @@ class _PoseDialogState extends State<_PoseDialog> {
       final still = await encodeReferencePoseStill(
         await File(path).readAsBytes(),
       );
-      if (mounted) setState(() => _blocking = still);
+      if (mounted) {
+        setState(() => _blocking = still);
+        _save();
+      }
     } catch (_) {
       if (mounted) setState(() => _imageError = 'Could not open that image.');
     } finally {
@@ -478,107 +688,126 @@ class _PoseDialogState extends State<_PoseDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.marker == null ? 'Capture pose' : 'Edit pose'),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: SizedBox(
-                  width: _blocking == null ? 272 : null,
-                  child: _PoseStills(pose: _pose),
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _PoseStills(pose: _pose),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'F${studyFrame(widget.marker.timeMs, ref.watch(studyRate))}   ${TimecodeFormatter.format(Duration(milliseconds: widget.marker.timeMs))}',
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
               ),
-              const SizedBox(height: 8),
-              Text(
-                widget.timecode,
-                style: const TextStyle(fontFamily: 'monospace'),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<ReferencePoseKind>(
-                initialValue: _kind,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Pose type'),
-                items: [
-                  for (final kind in ReferencePoseKind.values)
-                    DropdownMenuItem(value: kind, child: Text(kind.label)),
-                ],
-                onChanged: (kind) => setState(() => _kind = kind!),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _label,
-                decoration: InputDecoration(
-                  labelText: 'Title (optional)',
-                  hintText: _kind.label,
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _note,
-                minLines: 1,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Study notes',
-                  hintText: 'What should you carry into your animation?',
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  TextButton.icon(
-                    onPressed: _picking ? null : _attachBlocking,
-                    icon: const Icon(Icons.image_outlined, size: 18),
-                    label: Text(
-                      _blocking == null
-                          ? 'Attach blocking still'
-                          : 'Replace blocking still',
+            ),
+            IconButton(
+              tooltip: 'Remove pose',
+              icon: const Icon(Icons.delete_outline, size: 18),
+              onPressed: () {
+                final marker = widget.marker;
+                final container = ProviderScope.containerOf(
+                  context,
+                  listen: false,
+                );
+                final source = container
+                    .read(annotationProvider)
+                    .annotationData
+                    ?.videoId;
+                ref.read(annotationProvider.notifier).deleteMarker(marker.id);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: const Text('Pose removed'),
+                    action: SnackBarAction(
+                      label: 'Undo',
+                      onPressed: () {
+                        if (container
+                                .read(annotationProvider)
+                                .annotationData
+                                ?.videoId ==
+                            source) {
+                          container
+                              .read(annotationProvider.notifier)
+                              .mergeMarkers([marker]);
+                        }
+                      },
                     ),
                   ),
-                  if (_blocking != null)
-                    IconButton(
-                      tooltip: 'Remove blocking still',
-                      onPressed: _picking
-                          ? null
-                          : () => setState(() => _blocking = null),
-                      icon: const Icon(Icons.close, size: 18),
-                    ),
-                ],
-              ),
-              if (_imageError != null)
-                Text(
-                  _imageError!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-            ],
+                );
+              },
+            ),
+          ],
+        ),
+        DropdownButtonFormField<ReferencePoseKind>(
+          initialValue: _kind,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Pose type'),
+          items: [
+            for (final kind in ReferencePoseKind.values)
+              DropdownMenuItem(value: kind, child: Text(kind.label)),
+          ],
+          onChanged: (kind) {
+            if (kind == null) return;
+            if (_label.text == _kind.label ||
+                RegExp(r'^Pose [0-9]+$').hasMatch(_label.text)) {
+              _label.text = kind.label;
+            }
+            setState(() => _kind = kind);
+            _save();
+          },
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _label,
+          onChanged: (_) => _save(),
+          onTapOutside: (_) => FocusScope.of(context).unfocus(),
+          decoration: InputDecoration(
+            labelText: 'Title (optional)',
+            hintText: _kind.label,
           ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _note,
+          onChanged: (_) => _save(),
+          onTapOutside: (_) => FocusScope.of(context).unfocus(),
+          minLines: 1,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Study notes',
+            hintText: 'What should you carry into your animation?',
+          ),
         ),
-        FilledButton(
-          onPressed: _picking
-              ? null
-              : () {
-                  final title = _label.text.trim();
-                  Navigator.of(context).pop(
-                    _PoseDraft(
-                      title.isEmpty ? _kind.label : title,
-                      _note.text.trim(),
-                      _pose,
-                    ),
-                  );
-                },
-          child: const Text('Save pose'),
+        const SizedBox(height: 8),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            TextButton.icon(
+              onPressed: _picking ? null : _attachBlocking,
+              icon: const Icon(Icons.image_outlined, size: 18),
+              label: Text(
+                _blocking == null
+                    ? 'Attach blocking still'
+                    : 'Replace blocking still',
+              ),
+            ),
+            if (_blocking != null)
+              IconButton(
+                tooltip: 'Remove blocking still',
+                onPressed: _picking
+                    ? null
+                    : () {
+                        setState(() => _blocking = null);
+                        _save();
+                      },
+                icon: const Icon(Icons.close, size: 18),
+              ),
+          ],
         ),
+        if (_imageError != null)
+          Text(
+            _imageError!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
       ],
     );
   }

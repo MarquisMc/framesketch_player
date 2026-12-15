@@ -9,13 +9,19 @@ import '../../../core/theme/app_palette.dart';
 import '../../settings/providers/keyboard_shortcuts_provider.dart';
 import '../providers/player_provider.dart';
 import '../../annotations/widgets/annotation_overlay.dart';
+import '../../annotations/widgets/pose_onion.dart';
 import '../../crop/widgets/crop_overlay.dart';
 
 /// Video viewport with annotation overlay
 class VideoViewport extends ConsumerWidget {
   final bool showOverlays;
+  final bool breakdown;
 
-  const VideoViewport({super.key, this.showOverlays = true});
+  const VideoViewport({
+    super.key,
+    this.showOverlays = true,
+    this.breakdown = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -64,6 +70,7 @@ class VideoViewport extends ConsumerWidget {
           return _ZoomableVideoSurface(
             sourceIdentity: sourceIdentity,
             controller: controller,
+            breakdown: breakdown,
             viewportSize: Size(constraints.maxWidth, constraints.maxHeight),
             showOverlays: showOverlays,
           );
@@ -153,12 +160,14 @@ class _ZoomableVideoSurface extends ConsumerStatefulWidget {
   final VideoController controller;
   final Size viewportSize;
   final bool showOverlays;
+  final bool breakdown;
 
   const _ZoomableVideoSurface({
     required this.sourceIdentity,
     required this.controller,
     required this.viewportSize,
     required this.showOverlays,
+    required this.breakdown,
   });
 
   @override
@@ -200,6 +209,7 @@ class _ZoomableVideoSurfaceState extends ConsumerState<_ZoomableVideoSurface> {
           ),
         ),
         if (widget.showOverlays) ...[
+          if (widget.breakdown) const PoseOnion(),
           const AnnotationOverlay(),
           CropOverlay(viewportSize: widget.viewportSize),
         ],

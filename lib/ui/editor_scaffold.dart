@@ -361,7 +361,12 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
               ],
 
               // Center: canvas
-              const Expanded(child: VideoViewport(showOverlays: true)),
+              Expanded(
+                child: VideoViewport(
+                  showOverlays: true,
+                  breakdown: _showBreakdown && !isCropWorkspaceActive,
+                ),
+              ),
 
               if (!isCropWorkspaceActive &&
                   (showInspector || _showBreakdown)) ...[
@@ -455,7 +460,12 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
               ],
 
               // Canvas
-              const Expanded(child: VideoViewport(showOverlays: true)),
+              Expanded(
+                child: VideoViewport(
+                  showOverlays: true,
+                  breakdown: _showBreakdown && !isCropWorkspaceActive,
+                ),
+              ),
               if (_showBreakdown && !isCropWorkspaceActive) ...[
                 VerticalDivider(width: 1, thickness: 1, color: palette.border),
                 SizedBox(
@@ -519,7 +529,9 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
         Divider(height: 1, thickness: 1, color: palette.border),
 
         // Canvas (most of the screen)
-        const Expanded(child: VideoViewport(showOverlays: true)),
+        Expanded(
+          child: VideoViewport(showOverlays: true, breakdown: _showBreakdown),
+        ),
         if (_showBreakdown)
           Expanded(child: ReferenceBreakdownPanel(onClose: _toggleBreakdown)),
 
@@ -544,6 +556,9 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
         if (isCropExportModeActive)
           const ExportTimeline()
         else ...[
+          if (_showBreakdown &&
+              !ref.watch(cropProvider.select((s) => s.isCropModeActive)))
+            const PoseFilmstrip(),
           if (showAnnotationTimeline) const AnnotationKeyframeTimeline(),
           TimelineScrubber(showAnnotationTimelineToggle: true),
         ],

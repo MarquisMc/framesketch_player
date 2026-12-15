@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/keyboard_shortcuts.dart';
 import '../../features/annotations/models/stroke.dart';
+import '../../features/annotations/providers/breakdown_provider.dart';
 import '../../features/annotations/providers/annotation_provider.dart';
 import '../../features/loop/providers/loop_provider.dart';
 import '../../features/player/providers/player_provider.dart';
@@ -93,6 +94,19 @@ class EditorShortcutController {
           isCtrl == shortcut.ctrlPressed &&
           isShift == shortcut.shiftPressed &&
           isAlt == shortcut.altPressed;
+    }
+
+    if (event is KeyDownEvent &&
+        shortcuts.generalShortcutsEnabled &&
+        matchesShortcut(
+          const KeyboardShortcut(
+            key: LogicalKeyboardKey.keyP,
+            shiftPressed: true,
+          ),
+        ) &&
+        ref.exists(capturePoseRequest)) {
+      ref.read(capturePoseRequest.notifier).state++;
+      return KeyEventResult.handled;
     }
 
     // Helper to start key repeat.

@@ -804,6 +804,7 @@ class AnnotationNotifier extends StateNotifier<AnnotationState> {
     int? timeMs,
     int? endTimeMs,
     ReferencePose? referencePose,
+    bool preserveTime = false,
   }) {
     if (state.annotationData == null) return;
 
@@ -816,7 +817,7 @@ class AnnotationNotifier extends StateNotifier<AnnotationState> {
     final existingMarker = existingIndex >= 0 ? state.allMarkers[existingIndex] : null;
     final pose = referencePose ?? existingMarker?.referencePose;
     final positionMs = timeMs ?? ref.read(playerProvider).position.inMilliseconds;
-    final markerTimeMs = (pose == null
+    final markerTimeMs = (!preserveTime && pose == null
             ? _snapToFrameTimeMs(positionMs, _effectiveFps)
             : positionMs)
         .clamp(0, 1 << 30);
