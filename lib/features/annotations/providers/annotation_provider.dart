@@ -1329,11 +1329,10 @@ class AnnotationNotifier extends StateNotifier<AnnotationState> {
   Future<bool> saveAnnotations() async {
     if (state.annotationData == null) return false;
 
-    final success = await _storageService.saveAnnotations(
-      state.annotationData!,
-    );
+    final snapshot = state.annotationData!;
+    final success = await _storageService.saveAnnotations(snapshot);
 
-    if (success) {
+    if (success && identical(state.annotationData, snapshot)) {
       state = state.copyWith(hasUnsavedChanges: false);
     }
 

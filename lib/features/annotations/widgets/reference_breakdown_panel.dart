@@ -1,5 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
+import '../models/blocking_document.dart';
+import 'blocking_studio.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -523,7 +526,7 @@ class _PoseStills extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final blocking = pose.blockingPng;
+    final blocking = pose.displayBlocking;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -628,6 +631,48 @@ class _InspectorState extends ConsumerState<_Inspector> {
   late final _note = TextEditingController(text: widget.marker.note);
   late var _kind = widget.marker.referencePose!.kind;
   late String? _blocking = widget.marker.referencePose!.blockingPng;
+  late BlockingDocument? _drawing = widget.marker.referencePose!.drawing;
+  Future<void> _openStudio() async {
+    setState(() {
+      _picking = true;
+      _imageError = null;
+    });
+    ui.Image? image;
+    try {
+      await ref.read(playerProvider.notifier).pause();
+      if (!mounted) return;
+      final codec = await ui.instantiateImageCodec(
+        base64Decode(_pose.referencePng),
+      );
+      try {
+        image = (await codec.getNextFrame()).image;
+      } finally {
+        codec.dispose();
+      }
+      if (!mounted) return;
+      final route = MaterialPageRoute<void>(
+        builder: (_) => BlockingStudio(
+          marker: widget.marker,
+          image: image!,
+          onChanged: (drawing) {
+            if (!mounted) throw StateError('The pose is no longer open.');
+            setState(() => _drawing = drawing);
+            _save();
+          },
+        ),
+      );
+      await Navigator.of(context).push(route);
+      await route.completed;
+    } catch (_) {
+      if (mounted) {
+        setState(() => _imageError = 'Could not open the captured frame.');
+      }
+    } finally {
+      image?.dispose();
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
   void _save() {
     final m = widget.marker;
     ref
@@ -650,6 +695,7 @@ class _InspectorState extends ConsumerState<_Inspector> {
     kind: _kind,
     referencePng: widget.marker.referencePose!.referencePng,
     blockingPng: _blocking,
+    drawing: _drawing,
   );
 
   @override
@@ -691,6 +737,12 @@ class _InspectorState extends ConsumerState<_Inspector> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        FilledButton.tonalIcon(
+          onPressed: _picking ? null : _openStudio,
+          icon: const Icon(Icons.draw_outlined, size: 18),
+          label: Text(_drawing == null ? 'Create blocking' : 'Edit blocking'),
+        ),
+        const SizedBox(height: 8),
         _PoseStills(pose: _pose),
         Row(
           children: [
@@ -786,13 +838,13 @@ class _InspectorState extends ConsumerState<_Inspector> {
               icon: const Icon(Icons.image_outlined, size: 18),
               label: Text(
                 _blocking == null
-                    ? 'Attach blocking still'
-                    : 'Replace blocking still',
+                    ? 'Import blocking still'
+                    : 'Replace imported still',
               ),
             ),
             if (_blocking != null)
               IconButton(
-                tooltip: 'Remove blocking still',
+                tooltip: 'Remove imported still',
                 onPressed: _picking
                     ? null
                     : () {
@@ -803,6 +855,8 @@ class _InspectorState extends ConsumerState<_Inspector> {
               ),
           ],
         ),
+        if (_drawing != null && _blocking != null)
+          _StillImage(png: _blocking!, label: 'Imported still'),
         if (_imageError != null)
           Text(
             _imageError!,

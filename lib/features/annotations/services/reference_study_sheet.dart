@@ -24,7 +24,7 @@ String buildReferenceStudySheet({
     final time = TimecodeFormatter.format(
       Duration(milliseconds: marker.timeMs),
     );
-    final blocking = pose.blockingPng;
+    final blocking = pose.displayBlocking;
     return '''
       <article>
         <header><span>${escape.convert(pose.kind.label)}</span><time>$time</time></header>
