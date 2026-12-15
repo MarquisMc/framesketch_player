@@ -35,9 +35,11 @@ class UpdateCheckFlow {
 
   bool _isChecking = false;
   bool _isUpdateAvailable = false;
+  GitHubRelease? _availableRelease;
 
   bool get isChecking => _isChecking;
   bool get isUpdateAvailable => _isUpdateAvailable;
+  GitHubRelease? get availableRelease => _availableRelease;
 
   Future<void> checkForUpdates({bool notifyWhenCurrent = false}) async {
     if (_isChecking) return;
@@ -48,8 +50,13 @@ class UpdateCheckFlow {
       final result = await _updateService.checkForUpdate();
       if (!isMounted()) return;
 
-      if (_isUpdateAvailable != result.hasUpdate) {
-        _isUpdateAvailable = result.hasUpdate;
+      final previousRelease = _availableRelease;
+      _isUpdateAvailable = result.hasUpdate;
+      _availableRelease = result.hasUpdate ? result.latestRelease : null;
+      if (previousRelease?.tagName != _availableRelease?.tagName ||
+          previousRelease?.releaseNotes != _availableRelease?.releaseNotes ||
+          previousRelease?.name != _availableRelease?.name ||
+          (previousRelease == null) != (_availableRelease == null)) {
         onStateChanged();
       }
 
@@ -90,10 +97,30 @@ class UpdateCheckFlow {
       barrierDismissible: true,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Update Available'),
-        content: Text(
-          'FrameSketch ${release.displayVersion} is available.\n\n'
-          'Installed version: ${result.installedVersion}\n\n'
-          '${installerAsset == null ? 'Open the release page to download it.' : 'Save your work before installing. The app will restart during the update.'}',
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('FrameSketch ${release.displayVersion} is available.'),
+              const SizedBox(height: 16),
+              const Text(
+                'TL;DR',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(release.tldr),
+              const SizedBox(height: 16),
+              Text('Installed version: ${result.installedVersion}'),
+              const SizedBox(height: 8),
+              Text(
+                installerAsset == null
+                    ? 'Open the release page to download it.'
+                    : 'Save your work before installing. The app will restart during the update.',
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -130,8 +157,10 @@ class UpdateCheckFlow {
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) =>
-          UpdateDownloadDialog(asset: asset, installerService: _installerService),
+      builder: (_) => UpdateDownloadDialog(
+        asset: asset,
+        installerService: _installerService,
+      ),
     );
     focusNode.requestFocus();
   }

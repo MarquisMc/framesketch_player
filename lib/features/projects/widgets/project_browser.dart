@@ -6,6 +6,16 @@ import 'package:intl/intl.dart';
 import '../../../core/models/project_library_entry.dart';
 import '../../../core/theme/app_palette.dart';
 
+enum _Filter {
+  all('All'),
+  pinned('Pinned'),
+  local('Local'),
+  youtube('YouTube');
+
+  const _Filter(this.label);
+  final String label;
+}
+
 enum ProjectSortOrder { lastOpened, lastEdited, title, sourceType }
 
 class ProjectBrowser extends StatefulWidget {
@@ -45,6 +55,7 @@ class ProjectBrowser extends StatefulWidget {
 class _ProjectBrowserState extends State<ProjectBrowser> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
+  _Filter _filter = _Filter.all;
   String _query = '';
   ProjectSortOrder _sortOrder = ProjectSortOrder.lastOpened;
 
@@ -68,15 +79,18 @@ class _ProjectBrowserState extends State<ProjectBrowser> {
 
   List<ProjectLibraryEntry> get _sorted {
     final q = _query.trim().toLowerCase();
-    var list = q.isEmpty
-        ? List<ProjectLibraryEntry>.from(widget.projects)
-        : widget.projects
-              .where(
-                (p) =>
-                    p.title.toLowerCase().contains(q) ||
-                    p.sourceLabel.toLowerCase().contains(q),
-              )
-              .toList();
+    final list = widget.projects.where((p) {
+      final matches = switch (_filter) {
+        _Filter.all => true,
+        _Filter.pinned => p.isPinned,
+        _Filter.local => p.isLocalFileProject,
+        _Filter.youtube => p.isYouTubeProject,
+      };
+      return matches &&
+          (q.isEmpty ||
+              p.title.toLowerCase().contains(q) ||
+              p.sourceLabel.toLowerCase().contains(q));
+    }).toList();
 
     list.sort((a, b) {
       // Pinned entries always float to the top within any sort.
@@ -102,214 +116,247 @@ class _ProjectBrowserState extends State<ProjectBrowser> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) =>
+        _buildLibrary(context, constraints.maxWidth),
+  );
+
+  Widget _buildLibrary(BuildContext context, double width) {
     final palette = AppPalette.of(context);
     final sorted = _sorted;
 
-    return Container(
+    final empty = widget.projects.isEmpty;
+    final narrow = width < 650;
+    return ColoredBox(
       color: palette.background,
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(narrow ? 14 : 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Header ──────────────────────────────────────────────
             Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Projects',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Open a saved review session without going back through the file manager.',
-                        style: TextStyle(
-                          color: palette.textSecondary,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    'Projects',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 28,
+                      letterSpacing: -0.8,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                if (widget.onOpenFile != null)
-                  OutlinedButton.icon(
-                    onPressed: widget.onOpenFile,
-                    icon: const Icon(Icons.folder_open_outlined, size: 16),
-                    label: const Text('Open Video'),
-                  ),
-                if (widget.onOpenFile != null && widget.onOpenYouTube != null)
+                if (!empty && widget.onOpenFile != null)
+                  if (narrow)
+                    IconButton.filled(
+                      tooltip: 'Open Video',
+                      onPressed: widget.onOpenFile,
+                      icon: const Icon(Icons.folder_open),
+                    )
+                  else
+                    FilledButton.icon(
+                      onPressed: widget.onOpenFile,
+                      icon: const Icon(Icons.folder_open, size: 18),
+                      label: const Text('Open Video'),
+                    ),
+                if (!empty && widget.onOpenYouTube != null) ...[
                   const SizedBox(width: 8),
-                if (widget.onOpenYouTube != null)
-                  OutlinedButton.icon(
-                    onPressed: widget.onOpenYouTube,
-                    icon: const Icon(Icons.smart_display_outlined, size: 16),
-                    label: const Text('YouTube'),
-                  ),
-                if (widget.onRefresh != null) ...[
-                  const SizedBox(width: 8),
+                  if (narrow)
+                    IconButton(
+                      tooltip: 'YouTube',
+                      onPressed: widget.onOpenYouTube,
+                      icon: const Icon(Icons.smart_display_outlined),
+                    )
+                  else
+                    OutlinedButton.icon(
+                      onPressed: widget.onOpenYouTube,
+                      icon: const Icon(Icons.smart_display_outlined, size: 18),
+                      label: const Text('YouTube'),
+                    ),
+                ],
+                if (widget.onRefresh != null)
                   IconButton(
                     tooltip: 'Refresh projects',
                     onPressed: widget.onRefresh,
-                    icon: const Icon(Icons.refresh),
+                    icon: const Icon(Icons.refresh, size: 19),
                   ),
-                ],
               ],
             ),
-
-            const SizedBox(height: 16),
-
-            // ── Search + Sort bar ────────────────────────────────────
-            Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 36,
-                    child: TextField(
-                      controller: _searchController,
-                      focusNode: _searchFocusNode,
-                      onChanged: (v) => setState(() => _query = v),
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 13,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: 'Search projects\u2026',
-                        hintStyle: TextStyle(
-                          color: palette.textMuted,
+            const SizedBox(height: 18),
+            if (!empty) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 36,
+                      child: TextField(
+                        controller: _searchController,
+                        focusNode: _searchFocusNode,
+                        onSubmitted: (_) {
+                          if (sorted.isNotEmpty) {
+                            widget.onOpenProject(sorted.first);
+                          }
+                        },
+                        onChanged: (v) => setState(() => _query = v),
+                        style: TextStyle(
+                          color: palette.textPrimary,
                           fontSize: 13,
                         ),
-                        prefixIcon: Icon(
-                          Icons.search,
-                          size: 18,
-                          color: palette.textMuted,
-                        ),
-                        suffixIcon: _query.isNotEmpty
-                            ? IconButton(
-                                icon: Icon(
-                                  Icons.close,
-                                  size: 16,
-                                  color: palette.textMuted,
-                                ),
-                                visualDensity: VisualDensity.compact,
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() => _query = '');
-                                },
-                              )
-                            : null,
-                        filled: true,
-                        fillColor: palette.panelElevated,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(color: palette.border),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(color: palette.border),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(
-                            color: palette.accent,
-                            width: 1.5,
+                        decoration: InputDecoration(
+                          hintText: 'Search projects\u2026',
+                          hintStyle: TextStyle(
+                            color: palette.textMuted,
+                            fontSize: 13,
+                          ),
+                          prefixIcon: Icon(
+                            Icons.search,
+                            size: 18,
+                            color: palette.textMuted,
+                          ),
+                          suffixIcon: _query.isNotEmpty
+                              ? IconButton(
+                                  icon: Icon(
+                                    Icons.close,
+                                    size: 16,
+                                    color: palette.textMuted,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _query = '');
+                                  },
+                                )
+                              : null,
+                          filled: true,
+                          fillColor: palette.panel,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 8,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(color: palette.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(color: palette.border),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(
+                              color: palette.accent,
+                              width: 1.5,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                _SortDropdown(
-                  value: _sortOrder,
-                  onChanged: (v) => setState(() => _sortOrder = v),
-                ),
-              ],
-            ),
+                  const SizedBox(width: 10),
+                  _SortDropdown(
+                    value: _sortOrder,
+                    onChanged: (v) => setState(() => _sortOrder = v),
+                  ),
+                ],
+              ),
 
-            const SizedBox(height: 16),
-
-            // ── Grid ─────────────────────────────────────────────────
-            Expanded(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: palette.panel,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: palette.border),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: widget.isLoading
-                      ? const Center(child: CircularProgressIndicator())
-                      : sorted.isEmpty && _query.isEmpty
-                      ? _EmptyProjects(
-                          onOpenFile: widget.onOpenFile,
-                          onOpenYouTube: widget.onOpenYouTube,
-                        )
-                      : sorted.isEmpty
-                      ? _EmptySearch(query: _query)
-                      : LayoutBuilder(
-                          builder: (context, constraints) {
-                            final width = constraints.maxWidth;
-                            final crossAxisCount = width >= 1200
-                                ? 4
-                                : width >= 900
-                                ? 3
-                                : width >= 560
-                                ? 2
-                                : 1;
-
-                            return GridView.builder(
-                              gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: crossAxisCount,
-                                    mainAxisSpacing: 14,
-                                    crossAxisSpacing: 14,
-                                    childAspectRatio: 1.2,
-                                  ),
-                              itemCount: sorted.length,
-                              itemBuilder: (context, index) {
-                                final project = sorted[index];
-                                return _ProjectCard(
-                                  project: project,
-                                  onTap: () => widget.onOpenProject(project),
-                                  onPin: widget.onPinProject == null
-                                      ? null
-                                      : () => widget.onPinProject!(project),
-                                  onRename: widget.onRenameProject == null
-                                      ? null
-                                      : () => widget.onRenameProject!(project),
-                                  onRevertName:
-                                      widget.onRevertProjectName == null ||
-                                          !project.canRevertToOriginalName
-                                      ? null
-                                      : () => widget.onRevertProjectName!(
-                                          project,
-                                        ),
-                                  onDuplicate: widget.onDuplicateProject == null
-                                      ? null
-                                      : () =>
-                                            widget.onDuplicateProject!(project),
-                                  onDelete: widget.onDeleteProject == null
-                                      ? null
-                                      : () => widget.onDeleteProject!(project),
-                                );
-                              },
-                            );
-                          },
+              const SizedBox(height: 12),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final filter in _Filter.values)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(filter.label),
+                          visualDensity: VisualDensity.compact,
+                          showCheckmark: false,
+                          selected: _filter == filter,
+                          onSelected: (_) => setState(() => _filter = filter),
                         ),
+                      ),
+                    Text(
+                      '${sorted.length} of ${widget.projects.length}',
+                      style: TextStyle(color: palette.textMuted, fontSize: 12),
+                    ),
+                  ],
                 ),
               ),
+              const SizedBox(height: 14),
+            ],
+            Expanded(
+              child: widget.isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : empty
+                  ? _EmptyProjects(
+                      onOpenFile: widget.onOpenFile,
+                      onOpenYouTube: widget.onOpenYouTube,
+                    )
+                  : sorted.isEmpty
+                  ? _EmptySearch(
+                      onReset: () {
+                        _searchController.clear();
+                        setState(() {
+                          _query = '';
+                          _filter = _Filter.all;
+                        });
+                        _searchFocusNode.requestFocus();
+                      },
+                    )
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        final width = constraints.maxWidth;
+                        final crossAxisCount = width >= 1200
+                            ? 4
+                            : width >= 900
+                            ? 3
+                            : width >= 560
+                            ? 2
+                            : 1;
+
+                        return GridView.builder(
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: crossAxisCount,
+                                mainAxisSpacing: 14,
+                                crossAxisSpacing: 14,
+                                mainAxisExtent:
+                                    ((width - 14 * (crossAxisCount - 1)) /
+                                            crossAxisCount) *
+                                        9 /
+                                        16 +
+                                    76,
+                              ),
+                          itemCount: sorted.length,
+                          itemBuilder: (context, index) {
+                            final project = sorted[index];
+                            return _ProjectCard(
+                              project: project,
+                              onTap: () => widget.onOpenProject(project),
+                              onPin: widget.onPinProject == null
+                                  ? null
+                                  : () => widget.onPinProject!(project),
+                              onRename: widget.onRenameProject == null
+                                  ? null
+                                  : () => widget.onRenameProject!(project),
+                              onRevertName:
+                                  widget.onRevertProjectName == null ||
+                                      !project.canRevertToOriginalName
+                                  ? null
+                                  : () => widget.onRevertProjectName!(project),
+                              onDuplicate: widget.onDuplicateProject == null
+                                  ? null
+                                  : () => widget.onDuplicateProject!(project),
+                              onDelete: widget.onDeleteProject == null
+                                  ? null
+                                  : () => widget.onDeleteProject!(project),
+                            );
+                          },
+                        );
+                      },
+                    ),
             ),
           ],
         ),
@@ -375,35 +422,24 @@ class _SortDropdown extends StatelessWidget {
 // ─── Empty states ─────────────────────────────────────────────────────────────
 
 class _EmptySearch extends StatelessWidget {
-  final String query;
-  const _EmptySearch({required this.query});
+  final VoidCallback onReset;
+  const _EmptySearch({required this.onReset});
 
   @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    return Center(
+  Widget build(BuildContext context) => Center(
+    child: SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.search_off, size: 48, color: palette.textMuted),
-          const SizedBox(height: 12),
-          Text(
-            'No projects match \u201c$query\u201d',
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Try a different search term.',
-            style: TextStyle(color: palette.textSecondary, fontSize: 13),
+          const Text('No matching projects'),
+          TextButton(
+            onPressed: onReset,
+            child: const Text('Clear search and filters'),
           ),
         ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _EmptyProjects extends StatelessWidget {
@@ -417,54 +453,96 @@ class _EmptyProjects extends StatelessWidget {
     final palette = AppPalette.of(context);
 
     return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.video_library_outlined,
-              size: 64,
-              color: palette.textMuted,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No projects yet',
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
+      child: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 260,
+                height: 144,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    for (final i in [-1, 1, 0])
+                      Transform.translate(
+                        offset: Offset(i * 46.0, i == 0 ? 0 : 8),
+                        child: Transform.rotate(
+                          angle: i * 0.18,
+                          child: Container(
+                            width: 128,
+                            height: 90,
+                            decoration: BoxDecoration(
+                              color: i == 0
+                                  ? palette.panelElevated
+                                  : palette.panel,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: i == 0 ? palette.accent : palette.border,
+                              ),
+                            ),
+                            child: Icon(
+                              i == 0
+                                  ? Icons.play_arrow_rounded
+                                  : Icons.movie_outlined,
+                              size: 48,
+                              color: i == 0
+                                  ? palette.accent
+                                  : palette.textMuted,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Open a local video or a YouTube clip and it will show up here with its video thumbnail.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: palette.textSecondary, fontSize: 13),
-            ),
-            if (onOpenFile != null || onOpenYouTube != null) ...[
-              const SizedBox(height: 18),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                alignment: WrapAlignment.center,
-                children: [
-                  if (onOpenFile != null)
-                    FilledButton.icon(
-                      onPressed: onOpenFile,
-                      icon: const Icon(Icons.folder_open_outlined, size: 16),
-                      label: const Text('Open Video'),
-                    ),
-                  if (onOpenYouTube != null)
-                    OutlinedButton.icon(
-                      onPressed: onOpenYouTube,
-                      icon: const Icon(Icons.smart_display_outlined, size: 16),
-                      label: const Text('Open YouTube'),
-                    ),
-                ],
+              const SizedBox(height: 16),
+              Text(
+                onOpenFile == null && onOpenYouTube == null
+                    ? 'No saved projects'
+                    : 'Start with a video',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
+              const SizedBox(height: 8),
+              Text(
+                onOpenFile == null && onOpenYouTube == null
+                    ? 'Saved review sessions will appear here.'
+                    : 'Drop a video here or open a YouTube link. Your projects will appear here.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: palette.textSecondary, fontSize: 13),
+              ),
+              if (onOpenFile != null || onOpenYouTube != null) ...[
+                const SizedBox(height: 18),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    if (onOpenFile != null)
+                      FilledButton.icon(
+                        onPressed: onOpenFile,
+                        icon: const Icon(Icons.folder_open_outlined, size: 16),
+                        label: const Text('Open Video'),
+                      ),
+                    if (onOpenYouTube != null)
+                      OutlinedButton.icon(
+                        onPressed: onOpenYouTube,
+                        icon: const Icon(
+                          Icons.smart_display_outlined,
+                          size: 16,
+                        ),
+                        label: const Text('Open YouTube'),
+                      ),
+                  ],
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -513,8 +591,11 @@ class _ProjectCardState extends State<_ProjectCard> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: Material(
-        color: palette.panelElevated,
-        borderRadius: BorderRadius.circular(14),
+        color: palette.panel,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: _hovered ? palette.accent : palette.border),
+        ),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: widget.onTap,
@@ -586,7 +667,9 @@ class _ProjectCardState extends State<_ProjectCard> {
                                     ? Icons.push_pin
                                     : Icons.push_pin_outlined,
                                 size: 14,
-                                color: Colors.white,
+                                color: project.isPinned
+                                    ? Theme.of(context).colorScheme.onPrimary
+                                    : Colors.white,
                               ),
                             ),
                           ),
@@ -799,9 +882,10 @@ class _Badge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final bg = accent
-        ? palette.accent.withValues(alpha: 0.85)
-        : Colors.black.withValues(alpha: 0.55);
+    final foreground = accent
+        ? Theme.of(context).colorScheme.onPrimary
+        : Colors.white;
+    final bg = accent ? palette.accent : Colors.black.withValues(alpha: 0.55);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -812,12 +896,12 @@ class _Badge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 11, color: Colors.white),
+          Icon(icon, size: 11, color: foreground),
           const SizedBox(width: 4),
           Text(
             label,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: foreground,
               fontSize: 10,
               fontWeight: FontWeight.w600,
             ),

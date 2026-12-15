@@ -248,10 +248,11 @@ class PlaybackControls extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             // Play/Pause button
-            IconButton(
+            IconButton.filled(
               icon: Icon(
-                playerState.isPlaying ? Icons.pause : Icons.play_arrow,
-                color: hasVideo ? palette.textPrimary : palette.textDisabled,
+                playerState.isPlaying
+                    ? Icons.pause_rounded
+                    : Icons.play_arrow_rounded,
               ),
               iconSize: 32,
               onPressed: hasVideo

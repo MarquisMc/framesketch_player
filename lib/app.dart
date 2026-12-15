@@ -380,8 +380,7 @@ class _FrameSketchPlayerAppState extends ConsumerState<FrameSketchPlayerApp> {
       home: Focus(
         focusNode: _focusNode,
         autofocus: true,
-        onKeyEvent: (node, event) =>
-            _shortcutController.handleKeyEvent(event),
+        onKeyEvent: (node, event) => _shortcutController.handleKeyEvent(event),
         child: Builder(
           builder: (context) => Scaffold(
             body: DropTarget(
@@ -406,6 +405,7 @@ class _FrameSketchPlayerAppState extends ConsumerState<FrameSketchPlayerApp> {
               child: Stack(
                 children: [
                   EditorScaffold(
+                    isSaving: _showAutoSaveIndicator,
                     isFullscreen: _isFullscreen,
                     showInspector: _showInspector,
                     showToolsPanel: _showToolsPanel,
@@ -463,10 +463,12 @@ class _FrameSketchPlayerAppState extends ConsumerState<FrameSketchPlayerApp> {
                     isVisible: _isHistoryFeedbackVisible,
                     palette: _activePalette,
                   ),
-                  AutoSaveIndicator(
-                    isVisible: _showAutoSaveIndicator,
-                    palette: _activePalette,
-                  ),
+                  if (_isFullscreen && _showAutoSaveIndicator)
+                    const Positioned(
+                      left: 12,
+                      top: 12,
+                      child: AutoSaveIndicator(),
+                    ),
                   if (_isDraggingVideoFile)
                     VideoDropOverlay(palette: _activePalette),
                   if (_showCommandPalette)

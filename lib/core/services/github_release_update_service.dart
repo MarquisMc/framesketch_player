@@ -70,6 +70,7 @@ class GitHubReleaseUpdateService {
           tagName: tagName,
           pageUrl: Uri.parse(releaseUrl),
           name: body['name'] is String ? body['name'] as String : null,
+          releaseNotes: body['body'] is String ? body['body'] as String : null,
           assets: _parseAssets(body['assets']),
         ),
       );
@@ -127,15 +128,50 @@ class GitHubRelease {
     required this.tagName,
     required this.pageUrl,
     this.name,
+    this.releaseNotes,
     this.assets = const [],
   });
 
   final String tagName;
   final Uri pageUrl;
   final String? name;
+  final String? releaseNotes;
   final List<GitHubReleaseAsset> assets;
 
   String get displayVersion => tagName.replaceFirst(RegExp(r'^[vV]'), '');
+
+  String get tldr {
+    final lines = (releaseNotes ?? '')
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty && !line.startsWith('#'))
+        .toList();
+    final bullets = lines
+        .where((line) => RegExp(r'^[-*+]\s+').hasMatch(line))
+        .map(_cleanReleaseNoteLine)
+        .where((line) => line.isNotEmpty)
+        .take(3)
+        .toList();
+    if (bullets.isNotEmpty) {
+      return bullets.map((line) => '• $line').join('\n');
+    }
+
+    final text = _cleanReleaseNoteLine(lines.join(' '));
+    if (text.isEmpty) {
+      final releaseName = name?.trim();
+      if (releaseName != null && releaseName.isNotEmpty) return releaseName;
+      return 'Includes improvements and fixes.';
+    }
+
+    final sentences = text
+        .split(RegExp(r'(?<=[.!?])\s+'))
+        .where((sentence) => sentence.trim().isNotEmpty)
+        .take(2)
+        .toList();
+    final summary = sentences.join(' ').trim();
+    if (summary.length <= 360) return summary;
+    return '${summary.substring(0, 357).trimRight()}…';
+  }
 
   GitHubReleaseAsset? get windowsInstallerAsset {
     for (final asset in assets) {
@@ -149,6 +185,14 @@ class GitHubRelease {
     return null;
   }
 }
+
+String _cleanReleaseNoteLine(String line) => line
+    .replaceFirst(RegExp(r'^[-*+]\s+'), '')
+    .replaceAll(RegExp(r'\[([^\]]+)\]\([^)]+\)'), r'$1')
+    .replaceAll(RegExp(r'<[^>]*>'), '')
+    .replaceAll(RegExp(r'[*_`~]'), '')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
 
 class GitHubReleaseAsset {
   const GitHubReleaseAsset({

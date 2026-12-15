@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme/app_palette.dart';
 import '../features/annotations/models/stroke.dart';
 import '../features/annotations/providers/annotation_provider.dart';
+import '../features/annotations/providers/annotation_view_provider.dart';
 import '../features/annotations/widgets/annotation_size_control.dart';
 import '../features/annotations/widgets/eraser_tool_icon.dart';
 
@@ -60,6 +61,7 @@ class HorizontalToolsStrip extends ConsumerWidget {
     final canRedo = ref.watch(
       annotationProvider.select((s) => s.undoStack.isNotEmpty),
     );
+    final annotationsVisible = ref.watch(annotationsVisibleProvider);
     final notifier = ref.read(annotationProvider.notifier);
     final showTextSizeControl = activeSizingTool == DrawingTool.text;
 
@@ -166,6 +168,27 @@ class HorizontalToolsStrip extends ConsumerWidget {
             tooltip: 'Clear All',
             enabled: canUndo,
             onTap: () => _showClearConfirm(context, notifier, palette),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: SizedBox(
+              height: 28,
+              child: VerticalDivider(width: 1, color: palette.border),
+            ),
+          ),
+          _StripButton(
+            icon: annotationsVisible
+                ? Icons.visibility_outlined
+                : Icons.visibility_off_outlined,
+            tooltip: annotationsVisible
+                ? 'Hide annotations'
+                : 'Show annotations',
+            selected: !annotationsVisible,
+            onTap: () {
+              if (annotationsVisible) notifier.finalizePendingTextStroke();
+              ref.read(annotationsVisibleProvider.notifier).state =
+                  !annotationsVisible;
+            },
           ),
         ],
       ),

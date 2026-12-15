@@ -3,13 +3,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'dart:io' show Platform;
 import '../core/theme/app_palette.dart';
+import 'overlays/auto_save_indicator.dart';
 import '../core/theme/theme_provider.dart';
-import '../features/crop/widgets/crop_mode_toggle_button.dart';
 import '../features/player/providers/player_provider.dart';
+import '../features/crop/providers/crop_provider.dart';
 
 /// Top editor toolbar — branding, file menu, view toggles.
 class EditorToolbar extends ConsumerWidget {
   final bool isDesktop;
+  final bool isSaving;
+  final bool focusMode;
+  final VoidCallback? onToggleFocus;
   final bool isInspectorVisible;
   final bool isToolsPanelVisible;
   final bool isToolsStripVisible;
@@ -42,6 +46,9 @@ class EditorToolbar extends ConsumerWidget {
   const EditorToolbar({
     super.key,
     required this.isDesktop,
+    this.isSaving = false,
+    this.focusMode = false,
+    this.onToggleFocus,
     required this.isInspectorVisible,
     required this.isToolsPanelVisible,
     required this.isToolsStripVisible,
@@ -77,6 +84,11 @@ class EditorToolbar extends ConsumerWidget {
     final hasVideoLoaded = ref.watch(
       playerProvider.select((s) => s.hasLoadedSource),
     );
+    final isCropModeActive = ref.watch(
+      cropProvider.select(
+        (state) => state.isCropModeActive || state.isCropExportModeActive,
+      ),
+    );
     final sourceLabel = ref.watch(
       playerProvider.select(
         (s) => (s.currentDisplayLabel?.trim().isNotEmpty ?? false)
@@ -85,211 +97,230 @@ class EditorToolbar extends ConsumerWidget {
       ),
     );
 
-    return Container(
-      height: 44,
-      color: palette.panel,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Row(
-        children: [
-          // ── Branding ──────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SvgPicture.asset(
-                  'assets/Images/frame-sketch-icon-light.svg',
-                  width: 30,
-                  height: 30,
-                  colorFilter: ColorFilter.mode(
-                    palette.accent,
-                    BlendMode.srcIn,
-                  ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final compact = width < 1280;
+        final toolbar = Container(
+          height: 50,
+          color: palette.panel,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            children: [
+              // ── Branding ──────────────────────────────────────────────
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (isSaving)
+                      const AutoSaveIndicator()
+                    else
+                      SvgPicture.asset(
+                        'assets/Images/frame-sketch-icon-light.svg',
+                        width: 30,
+                        height: 30,
+                        colorFilter: ColorFilter.mode(
+                          palette.accent,
+                          BlendMode.srcIn,
+                        ),
+                      ),
+                    if (isDesktop && (!hasVideoLoaded || !compact)) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        'FrameSketch',
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                if (isDesktop) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    'FrameSketch',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                      letterSpacing: 0.3,
-                    ),
+              ),
+
+              _Sep(),
+
+              // ── File dropdown menu ─────────────────────────────────────
+              _FileMenuButton(
+                hasVideoLoaded: hasVideoLoaded,
+                onOpenFile: onOpenFile,
+                onOpenYouTube: onOpenYouTube,
+                onOpenAnnotation: onOpenAnnotation,
+                onOpenProjects: onOpenProjects,
+                onSaveAnnotations: onSaveAnnotations,
+                onSaveAnnotationsAs: onSaveAnnotationsAs,
+              ),
+
+              if (hasVideoLoaded && !focusMode) ...[
+                _Sep(),
+
+                // ── Tools dropdown-style toggle ────────────────────────────
+                _ToolsStripToggle(
+                  isToolsStripVisible: isToolsStripVisible,
+                  onToggleToolsStrip: onToggleToolsStrip,
+                  palette: palette,
+                ),
+                if (isDesktop)
+                  _Btn(
+                    icon: isToolsPanelVisible
+                        ? Icons.view_sidebar
+                        : Icons.view_sidebar_outlined,
+                    tooltip: isToolsPanelVisible
+                        ? 'Hide Tools Panel'
+                        : 'Show Tools Panel',
+                    onPressed: onToggleToolsPanel,
                   ),
-                ],
+
+                _Sep(),
               ],
-            ),
-          ),
-
-          _Sep(),
-
-          // ── File dropdown menu ─────────────────────────────────────
-          _FileMenuButton(
-            hasVideoLoaded: hasVideoLoaded,
-            onOpenFile: onOpenFile,
-            onOpenYouTube: onOpenYouTube,
-            onOpenAnnotation: onOpenAnnotation,
-            onOpenProjects: onOpenProjects,
-            onSaveAnnotations: onSaveAnnotations,
-            onSaveAnnotationsAs: onSaveAnnotationsAs,
-          ),
-
-          _Sep(),
-
-          // ── Tools dropdown-style toggle ────────────────────────────
-          _ToolsStripToggle(
-            isToolsStripVisible: isToolsStripVisible,
-            onToggleToolsStrip: onToggleToolsStrip,
-            palette: palette,
-          ),
-          if (isDesktop)
-            _Btn(
-              icon: isToolsPanelVisible
-                  ? Icons.view_sidebar
-                  : Icons.view_sidebar_outlined,
-              tooltip: isToolsPanelVisible
-                  ? 'Hide Tools Panel'
-                  : 'Show Tools Panel',
-              onPressed: onToggleToolsPanel,
-            ),
-
-          _Sep(),
-
-          // ── Source label (fills available space) ──────────────────
-          Expanded(
-            child: hasVideoLoaded && sourceLabel != null && isDesktop
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: _EditableSourceLabel(
-                      label: _shortenLabel(sourceLabel),
-                      onRename: onRenameCurrentVideo,
-                    ),
-                  )
-                : const SizedBox.shrink(),
-          ),
-
-          if (onToggleBreakdown != null)
-            if (isDesktop)
-              TextButton.icon(
-                onPressed: onToggleBreakdown,
-                style: isBreakdownVisible
-                    ? TextButton.styleFrom(backgroundColor: palette.accentSoft)
-                    : null,
-                icon: const Icon(Icons.photo_library_outlined, size: 17),
-                label: const Text('Breakdown'),
-              )
-            else
-              _Btn(
-                icon: Icons.photo_library_outlined,
-                tooltip: 'Animation Breakdown',
-                onPressed: onToggleBreakdown!,
+              // ── Source label (fills available space) ──────────────────
+              Expanded(
+                child: hasVideoLoaded && sourceLabel != null && isDesktop
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: _EditableSourceLabel(
+                          label: _shortenLabel(sourceLabel),
+                          onRename: onRenameCurrentVideo,
+                        ),
+                      )
+                    : const SizedBox.shrink(),
               ),
 
-          // ── Right: crop, command palette, view toggles ────────────
-          if (onToggleCropExportPanel != null) ...[
-            _Sep(),
-
-            // Crop & export panel toggle
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: CropModeToggleButton(
-                onTogglePanel: onToggleCropExportPanel,
-                isPanelOpen: isCropExportPanelOpen,
-              ),
-            ),
-
-            _Sep(),
-          ],
-
-          _Btn(
-            icon: themeState.mode == ThemeMode.dark
-                ? Icons.light_mode_outlined
-                : Icons.dark_mode_outlined,
-            tooltip: themeState.mode == ThemeMode.dark
-                ? 'Switch to Light Mode'
-                : 'Switch to Dark Mode',
-            onPressed: themeController.toggleThemeMode,
-          ),
-          _Btn(
-            icon: Icons.palette_outlined,
-            tooltip: 'Theme Manager',
-            onPressed: onOpenThemeManager,
-          ),
-          _Btn(
-            icon: Icons.search,
-            tooltip: _commandPaletteTooltip(commandPaletteShortcutLabel),
-            onPressed: onOpenCommandPalette,
-          ),
-          _Btn(
-            icon: Icons.keyboard_outlined,
-            tooltip: 'Keyboard Shortcuts',
-            onPressed: onOpenSettings,
-          ),
-          _UpdateCheckButton(
-            isChecking: isCheckingForUpdates,
-            isUpdateAvailable: isUpdateAvailable,
-            onPressed: onCheckForUpdates,
-          ),
-          if (isDesktop)
-            _Btn(
-              icon: isInspectorVisible
-                  ? Icons.visibility
-                  : Icons.visibility_off,
-              tooltip: isInspectorVisible ? 'Hide Inspector' : 'Show Inspector',
-              onPressed: onToggleInspector,
-            ),
-
-          // Windows-only file associations menu
-          if (Platform.isWindows && onMenuAction != null)
-            Builder(
-              builder: (ctx) => PopupMenuButton<String>(
-                icon: Icon(
-                  Icons.more_vert,
-                  size: 18,
-                  color: palette.textSecondary,
+              if (isDesktop && onToggleFocus != null) ...[
+                _Sep(),
+                _WorkspaceModeSwitcher(
+                  compact: compact,
+                  focusMode: focusMode,
+                  isBreakdownVisible: isBreakdownVisible,
+                  isCropModeActive: isCropModeActive || isCropExportPanelOpen,
+                  onToggleFocus: onToggleFocus!,
+                  onToggleBreakdown: onToggleBreakdown,
+                  onToggleCropExport: hasVideoLoaded
+                      ? onToggleCropExportPanel
+                      : null,
                 ),
-                tooltip: 'More Options',
-                padding: EdgeInsets.zero,
-                iconSize: 18,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 36),
-                onSelected: (value) => onMenuAction!(value, ctx),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'register',
-                    child: Row(
-                      children: [
-                        Icon(Icons.check_circle_outline, size: 16),
-                        SizedBox(width: 8),
-                        Text('Register File Associations'),
-                      ],
+                _Sep(),
+              ] else ...[
+                if (onToggleFocus != null)
+                  TextButton.icon(
+                    onPressed: onToggleFocus,
+                    style: focusMode
+                        ? TextButton.styleFrom(
+                            backgroundColor: palette.accentSoft,
+                          )
+                        : null,
+                    icon: Icon(
+                      focusMode
+                          ? Icons.close_fullscreen
+                          : Icons.center_focus_strong,
+                      size: 17,
                     ),
+                    label: Text(focusMode ? 'Exit focus' : 'Focus'),
                   ),
-                  PopupMenuItem(
-                    value: 'unregister',
-                    child: Row(
-                      children: [
-                        Icon(Icons.cancel_outlined, size: 16),
-                        SizedBox(width: 8),
-                        Text('Remove File Associations'),
-                      ],
+                if (!focusMode && onToggleBreakdown != null)
+                  _Btn(
+                    icon: Icons.photo_library_outlined,
+                    tooltip: 'Animation Breakdown',
+                    onPressed: onToggleBreakdown!,
+                  ),
+                if (hasVideoLoaded && onToggleCropExportPanel != null)
+                  _Btn(
+                    icon: Icons.crop,
+                    tooltip: isCropExportPanelOpen
+                        ? 'Close Crop & Export (C)'
+                        : 'Crop & Export (C)',
+                    onPressed: onToggleCropExportPanel,
+                  ),
+              ],
+
+              // ── Right: command palette and view toggles ──────────────
+              _Btn(
+                icon: Icons.search,
+                tooltip: _commandPaletteTooltip(commandPaletteShortcutLabel),
+                onPressed: onOpenCommandPalette,
+              ),
+              if (hasVideoLoaded && isDesktop && !focusMode)
+                _Btn(
+                  icon: isInspectorVisible
+                      ? Icons.visibility
+                      : Icons.visibility_off,
+                  tooltip: isInspectorVisible
+                      ? 'Hide Inspector'
+                      : 'Show Inspector',
+                  onPressed: onToggleInspector,
+                ),
+
+              _Btn(
+                icon: isCheckingForUpdates
+                    ? Icons.sync
+                    : Icons.system_update_alt,
+                tooltip: isCheckingForUpdates
+                    ? 'Checking for updates...'
+                    : isUpdateAvailable
+                    ? 'Update available — click to review the TL;DR'
+                    : 'Check for updates',
+                onPressed: isCheckingForUpdates ? null : onCheckForUpdates,
+                showBadge: isUpdateAvailable,
+              ),
+
+              PopupMenuButton<VoidCallback>(
+                tooltip: 'Settings and more',
+                position: PopupMenuPosition.under,
+                icon: const Icon(Icons.settings_outlined, size: 19),
+                onSelected: (action) => action(),
+                itemBuilder: (_) => [
+                  _setting(
+                    themeState.mode == ThemeMode.dark
+                        ? Icons.light_mode_outlined
+                        : Icons.dark_mode_outlined,
+                    themeState.mode == ThemeMode.dark
+                        ? 'Switch to Light Mode'
+                        : 'Switch to Dark Mode',
+                    themeController.toggleThemeMode,
+                  ),
+                  _setting(
+                    Icons.palette_outlined,
+                    'Theme Manager',
+                    onOpenThemeManager,
+                  ),
+                  _setting(
+                    Icons.keyboard_outlined,
+                    'Keyboard Shortcuts',
+                    onOpenSettings,
+                  ),
+                  if (Platform.isWindows && onMenuAction != null) ...[
+                    const PopupMenuDivider(),
+                    _setting(
+                      Icons.check_circle_outline,
+                      'Register File Associations',
+                      () => onMenuAction!('register', context),
                     ),
-                  ),
-                  PopupMenuItem(
-                    value: 'check',
-                    child: Row(
-                      children: [
-                        Icon(Icons.info_outline, size: 16),
-                        SizedBox(width: 8),
-                        Text('Check Registration Status'),
-                      ],
+                    _setting(
+                      Icons.cancel_outlined,
+                      'Remove File Associations',
+                      () => onMenuAction!('unregister', context),
                     ),
-                  ),
+                    _setting(
+                      Icons.info_outline,
+                      'Check Registration Status',
+                      () => onMenuAction!('check', context),
+                    ),
+                  ],
                 ],
               ),
-            ),
-        ],
-      ),
+            ],
+          ),
+        );
+        final minWidth = hasVideoLoaded ? 640.0 : 400.0;
+        if (width >= minWidth) return toolbar;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(width: minWidth, child: toolbar),
+        );
+      },
     );
   }
 
@@ -636,6 +667,137 @@ class _Sep extends StatelessWidget {
   }
 }
 
+class _WorkspaceModeSwitcher extends StatelessWidget {
+  final bool compact;
+  final bool focusMode;
+  final bool isBreakdownVisible;
+  final bool isCropModeActive;
+  final VoidCallback onToggleFocus;
+  final VoidCallback? onToggleBreakdown;
+  final VoidCallback? onToggleCropExport;
+
+  const _WorkspaceModeSwitcher({
+    required this.compact,
+    required this.focusMode,
+    required this.isBreakdownVisible,
+    required this.isCropModeActive,
+    required this.onToggleFocus,
+    required this.onToggleBreakdown,
+    required this.onToggleCropExport,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Container(
+      height: 36,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: palette.panelElevated,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: palette.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _WorkspaceModeButton(
+            icon: Icons.center_focus_strong,
+            label: 'Focus',
+            selected: focusMode,
+            compact: compact,
+            onPressed: onToggleFocus,
+          ),
+          if (onToggleBreakdown != null)
+            _WorkspaceModeButton(
+              icon: Icons.photo_library_outlined,
+              label: 'Breakdown',
+              tooltip: 'Animation Breakdown',
+              selected: isBreakdownVisible,
+              compact: compact,
+              onPressed: onToggleBreakdown!,
+            ),
+          if (onToggleCropExport != null)
+            _WorkspaceModeButton(
+              icon: Icons.crop,
+              label: 'Crop & Export',
+              selected: isCropModeActive,
+              compact: compact,
+              onPressed: onToggleCropExport!,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkspaceModeButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String? tooltip;
+  final bool selected;
+  final bool compact;
+  final VoidCallback onPressed;
+
+  const _WorkspaceModeButton({
+    required this.icon,
+    required this.label,
+    this.tooltip,
+    required this.selected,
+    required this.compact,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final foreground = selected
+        ? Theme.of(context).colorScheme.onPrimary
+        : palette.textSecondary;
+    return Tooltip(
+      message: tooltip ?? label,
+      waitDuration: const Duration(milliseconds: 400),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: tooltip ?? label,
+        child: Material(
+          color: selected ? palette.accent : Colors.transparent,
+          borderRadius: BorderRadius.circular(7),
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: BorderRadius.circular(7),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 10),
+              child: SizedBox(
+                height: 28,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 16, color: foreground),
+                    if (!compact) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: foreground,
+                          fontSize: 11,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _EditableSourceLabel extends StatefulWidget {
   final String label;
   final ValueChanged<String> onRename;
@@ -750,105 +912,52 @@ class _EditableSourceLabelState extends State<_EditableSourceLabel> {
   }
 }
 
-class _UpdateCheckButton extends StatefulWidget {
-  final bool isChecking;
-  final bool isUpdateAvailable;
-  final VoidCallback onPressed;
-
-  const _UpdateCheckButton({
-    required this.isChecking,
-    required this.isUpdateAvailable,
-    required this.onPressed,
-  });
-
-  @override
-  State<_UpdateCheckButton> createState() => _UpdateCheckButtonState();
-}
-
-class _UpdateCheckButtonState extends State<_UpdateCheckButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 850),
-    );
-    if (widget.isChecking) {
-      _controller.repeat();
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _UpdateCheckButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.isChecking && !oldWidget.isChecking) {
-      _controller.repeat();
-    } else if (!widget.isChecking && oldWidget.isChecking) {
-      _controller.stop();
-      _controller.reset();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppPalette.of(context);
-    final color = widget.isUpdateAvailable ? palette.warning : null;
-
-    return _Btn(
-      icon: widget.isChecking ? Icons.refresh : Icons.new_releases_outlined,
-      tooltip: widget.isChecking
-          ? 'Checking for updates'
-          : widget.isUpdateAvailable
-          ? 'Update Available'
-          : 'Check for Updates',
-      onPressed: widget.isChecking ? null : widget.onPressed,
-      color: color,
-      turns: widget.isChecking ? _controller : null,
-    );
-  }
-}
+PopupMenuItem<VoidCallback> _setting(
+  IconData icon,
+  String title,
+  VoidCallback? action,
+) => PopupMenuItem<VoidCallback>(
+  value: action,
+  enabled: action != null,
+  height: 40,
+  child: Row(
+    children: [
+      Icon(icon, size: 17),
+      const SizedBox(width: 12),
+      Flexible(child: Text(title, style: const TextStyle(fontSize: 13))),
+    ],
+  ),
+);
 
 class _Btn extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback? onPressed;
-  final Color? color;
-  final Animation<double>? turns;
+  final bool showBadge;
 
   const _Btn({
     required this.icon,
     required this.tooltip,
     this.onPressed,
-    this.color,
-    this.turns,
+    this.showBadge = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final foregroundColor =
-        color ??
-        (onPressed != null ? palette.textSecondary : palette.textDisabled);
+    final foregroundColor = (onPressed != null
+        ? palette.textSecondary
+        : palette.textDisabled);
 
     return Tooltip(
       message: tooltip,
       waitDuration: const Duration(milliseconds: 500),
       child: IconButton(
-        icon: turns == null
-            ? Icon(icon, size: 18, color: foregroundColor)
-            : RotationTransition(
-                turns: turns!,
-                child: Icon(icon, size: 18, color: foregroundColor),
-              ),
+        icon: Badge(
+          isLabelVisible: showBadge,
+          backgroundColor: palette.warning,
+          child: Icon(icon, size: 18, color: foregroundColor),
+        ),
         onPressed: onPressed,
         iconSize: 18,
         visualDensity: VisualDensity.compact,

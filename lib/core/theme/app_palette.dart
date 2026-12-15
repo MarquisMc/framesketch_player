@@ -48,17 +48,17 @@ class AppPalette {
   });
 
   static const AppPalette dark = AppPalette(
-    background: Color(0xFF15181D),
-    panel: Color(0xFF1D2128),
-    panelElevated: Color(0xFF252B34),
+    background: Color(0xFF101114),
+    panel: Color(0xFF191B20),
+    panelElevated: Color(0xFF24272E),
     panelOverlay: Color(0x99101317),
-    border: Color(0xFF313947),
-    accent: Color(0xFF39B7A8),
-    accentBright: Color(0xFF58D3C4),
-    accentSoft: Color(0x5539B7A8),
-    textPrimary: Color(0xFFF0F3F7),
-    textSecondary: Color(0xFFB4BDC9),
-    textMuted: Color(0xFF8791A0),
+    border: Color(0xFF373A42),
+    accent: Color(0xFFFFB65C),
+    accentBright: Color(0xFFFFCA85),
+    accentSoft: Color(0x29FFB65C),
+    textPrimary: Color(0xFFF7F5F0),
+    textSecondary: Color(0xFFC2C5CE),
+    textMuted: Color(0xFF989DAA),
     textDisabled: Color(0xFF5B6675),
     success: Color(0xFF5AC98C),
     warning: Color(0xFFF0A95A),
@@ -81,14 +81,14 @@ class AppPalette {
   );
 
   static const AppPalette light = AppPalette(
-    background: Color(0xFFF3F5F8),
+    background: Color(0xFFF6F4EF),
     panel: Color(0xFFFFFFFF),
-    panelElevated: Color(0xFFE9EEF4),
+    panelElevated: Color(0xFFEFECE6),
     panelOverlay: Color(0xCCDFE6EF),
-    border: Color(0xFFB9C5D4),
-    accent: Color(0xFF0E8D80),
-    accentBright: Color(0xFF0BA597),
-    accentSoft: Color(0x33108D80),
+    border: Color(0xFFD6D3CC),
+    accent: Color(0xFF994306),
+    accentBright: Color(0xFF843906),
+    accentSoft: Color(0x20B85408),
     textPrimary: Color(0xFF17202B),
     textSecondary: Color(0xFF334155),
     textMuted: Color(0xFF5A6778),
@@ -129,7 +129,12 @@ class AppPalette {
 
   static ThemeData themeData(Brightness brightness, {AppPalette? palette}) {
     final p = palette ?? forBrightness(brightness);
-    final isDark = brightness == Brightness.dark;
+    Color ink(Color fill) =>
+        fill.computeLuminance() > 0.179 ? Colors.black : Colors.white;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(9),
+    );
+    final edge = BorderSide(color: p.border);
 
     return ThemeData(
       useMaterial3: true,
@@ -138,13 +143,46 @@ class AppPalette {
       colorScheme: ColorScheme(
         brightness: brightness,
         primary: p.accent,
-        onPrimary: p.textPrimary,
+        onPrimary: ink(p.accent),
         secondary: p.loopB,
-        onSecondary: p.textPrimary,
+        onSecondary: ink(p.loopB),
         error: p.error,
-        onError: p.textPrimary,
+        onError: ink(p.error),
         surface: p.panel,
+        surfaceContainer: p.panelElevated,
+        surfaceContainerHighest: p.panelElevated,
+        onSurfaceVariant: p.textSecondary,
+        primaryContainer: Color.alphaBlend(p.accentSoft, p.panel),
+        onPrimaryContainer: p.accentBright,
+        secondaryContainer: Color.alphaBlend(p.accentSoft, p.panel),
+        onSecondaryContainer: p.accentBright,
+        outline: p.textMuted,
+        outlineVariant: p.border,
         onSurface: p.textPrimary,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: p.panel,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          side: edge,
+          borderRadius: BorderRadius.circular(18),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: p.panelElevated,
+        surfaceTintColor: Colors.transparent,
+        shape: shape.copyWith(side: edge),
+      ),
+      tooltipTheme: TooltipThemeData(
+        waitDuration: const Duration(milliseconds: 400),
+        decoration: BoxDecoration(
+          color: p.textPrimary,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        textStyle: TextStyle(color: p.background, fontSize: 12),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(shape: shape),
       ),
       appBarTheme: AppBarTheme(
         backgroundColor: p.panel,
@@ -163,18 +201,24 @@ class AppPalette {
         overlayColor: p.accentSoft,
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(foregroundColor: p.accentBright),
+        style: TextButton.styleFrom(
+          foregroundColor: p.accentBright,
+          shape: shape,
+        ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: p.textSecondary,
-          side: BorderSide(color: p.border),
+          side: edge,
+          shape: shape,
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: p.accent,
-          foregroundColor: isDark ? p.textPrimary : Colors.white,
+          foregroundColor: ink(p.accent),
+          shape: shape,
+          elevation: 0,
         ),
       ),
       extensions: <ThemeExtension<dynamic>>[

@@ -23,6 +23,7 @@ const double _kTabletBreakpoint = 1024;
 /// Adaptive editor scaffold that switches between mobile/tablet/desktop layouts.
 class EditorScaffold extends ConsumerStatefulWidget {
   final bool isFullscreen;
+  final bool isSaving;
   final bool showInspector;
   final bool showToolsPanel;
   final bool showToolsStrip;
@@ -59,6 +60,7 @@ class EditorScaffold extends ConsumerStatefulWidget {
   const EditorScaffold({
     super.key,
     required this.isFullscreen,
+    this.isSaving = false,
     required this.showInspector,
     required this.showToolsPanel,
     required this.showToolsStrip,
@@ -95,8 +97,53 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
   bool _fullscreenControlsHovered = false;
   bool _fullscreenControlsLocked = false;
   bool _showBreakdown = false;
+  bool _focusMode = false;
 
   void _toggleBreakdown() => setState(() => _showBreakdown = !_showBreakdown);
+
+  void _leaveCropWorkspace(bool isCropWorkspaceActive) {
+    if (isCropExportPanelOpen) {
+      onToggleCropExportPanel?.call();
+    } else if (isCropWorkspaceActive) {
+      ref.read(cropProvider.notifier).exitCropExportMode();
+    }
+  }
+
+  void _selectFocusMode(bool isCropWorkspaceActive) {
+    if (_focusMode) {
+      setState(() => _focusMode = false);
+      return;
+    }
+    _leaveCropWorkspace(isCropWorkspaceActive);
+    setState(() {
+      _focusMode = true;
+      _showBreakdown = false;
+    });
+  }
+
+  void _selectBreakdownMode(bool isCropWorkspaceActive) {
+    if (_showBreakdown) {
+      setState(() => _showBreakdown = false);
+      return;
+    }
+    _leaveCropWorkspace(isCropWorkspaceActive);
+    setState(() {
+      _focusMode = false;
+      _showBreakdown = true;
+    });
+  }
+
+  void _selectCropExportMode() {
+    if (isCropExportPanelOpen) {
+      onToggleCropExportPanel?.call();
+      return;
+    }
+    setState(() {
+      _focusMode = false;
+      _showBreakdown = false;
+    });
+    onToggleCropExportPanel?.call();
+  }
 
   bool get isFullscreen => widget.isFullscreen;
   bool get showInspector => widget.showInspector;
@@ -263,6 +310,7 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
     return Column(
       children: [
         EditorToolbar(
+          isSaving: widget.isSaving,
           isDesktop: isDesktop,
           isInspectorVisible: showInspector,
           isToolsPanelVisible: showToolsPanel,
@@ -311,11 +359,16 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
       return _buildProjectBrowserLayout(context, isDesktop: true);
     }
 
+    final focus =
+        _focusMode && !isCropWorkspaceActive && !isCropExportPanelOpen;
     return Column(
       children: [
         // 1) Top toolbar
         EditorToolbar(
+          isSaving: widget.isSaving,
           isDesktop: true,
+          focusMode: focus,
+          onToggleFocus: () => _selectFocusMode(isCropWorkspaceActive),
           isInspectorVisible: showInspector,
           isToolsPanelVisible: showToolsPanel,
           isToolsStripVisible: showToolsStrip,
@@ -336,15 +389,15 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
           onRenameCurrentVideo: onRenameCurrentVideo,
           onOpenCommandPalette: onOpenCommandPalette,
           commandPaletteShortcutLabel: commandPaletteShortcutLabel,
-          onToggleCropExportPanel: onToggleCropExportPanel,
+          onToggleCropExportPanel: _selectCropExportMode,
           isCropExportPanelOpen: isCropExportPanelOpen,
-          onToggleBreakdown: isCropWorkspaceActive ? null : _toggleBreakdown,
+          onToggleBreakdown: () => _selectBreakdownMode(isCropWorkspaceActive),
           isBreakdownVisible: _showBreakdown,
           onMenuAction: onMenuAction,
         ),
         Divider(height: 1, thickness: 1, color: palette.border),
 
-        if (showToolsStrip && !isCropWorkspaceActive) ...[
+        if (!focus && showToolsStrip && !isCropWorkspaceActive) ...[
           const HorizontalToolsStrip(),
           Divider(height: 1, thickness: 1, color: palette.border),
         ],
@@ -355,7 +408,7 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Left: drawing tools panel (fixed width, scrollable internally)
-              if (showToolsPanel && !isCropWorkspaceActive) ...[
+              if (!focus && showToolsPanel && !isCropWorkspaceActive) ...[
                 const SizedBox(width: 240, child: DrawingToolsPanel()),
                 VerticalDivider(width: 1, thickness: 1, color: palette.border),
               ],
@@ -364,11 +417,12 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
               Expanded(
                 child: VideoViewport(
                   showOverlays: true,
-                  breakdown: _showBreakdown && !isCropWorkspaceActive,
+                  breakdown: !focus && _showBreakdown && !isCropWorkspaceActive,
                 ),
               ),
 
-              if (!isCropWorkspaceActive &&
+              if (!focus &&
+                  !isCropWorkspaceActive &&
                   (showInspector || _showBreakdown)) ...[
                 VerticalDivider(width: 1, thickness: 1, color: palette.border),
                 if (_showBreakdown)
@@ -420,6 +474,7 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
     return Column(
       children: [
         EditorToolbar(
+          isSaving: widget.isSaving,
           isDesktop: false,
           isInspectorVisible: showInspector,
           isToolsPanelVisible: showToolsPanel,
@@ -499,6 +554,7 @@ class _EditorScaffoldState extends ConsumerState<EditorScaffold> {
       children: [
         // Compact top bar (no labels, just icons + menu)
         EditorToolbar(
+          isSaving: widget.isSaving,
           isDesktop: false,
           isInspectorVisible: showInspector,
           isToolsPanelVisible: showToolsPanel,

@@ -27,10 +27,10 @@ class CropModeToggleButton extends ConsumerWidget {
       message: isPanelOpen ? 'Close crop & export (C)' : 'Crop & Export (C)',
       child: Material(
         color: isActive ? palette.accent : palette.panelElevated,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(9),
         child: InkWell(
           onTap: hasVideo ? onTogglePanel : null,
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(9),
           child: Container(
             width: 40,
             height: 40,
@@ -39,7 +39,7 @@ class CropModeToggleButton extends ConsumerWidget {
               Icons.crop,
               size: 24,
               color: isActive
-                  ? palette.textPrimary
+                  ? Theme.of(context).colorScheme.onPrimary
                   : (hasVideo ? palette.textSecondary : palette.textDisabled),
             ),
           ),
